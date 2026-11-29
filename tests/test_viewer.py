@@ -437,7 +437,7 @@ def test_shortcut_help_preserves_thumbnail_selection_and_focus(app, window, tmp_
     wait_until(app, view.hasFocus)
     keys = QKeySequence.StandardKey
     for key in (keys.SelectAll, keys.Copy, keys.Cut, keys.Paste, keys.Delete,
-                keys.Open, "Tab", "F6", "Shift+F", "F11", "Ctrl+Shift+C"):
+                keys.Open, "Tab", "F5", "F6", "Shift+F", "F11", "Ctrl+Shift+C"):
         native = QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
         assert any(native in label for label in labels)
     assert any("星标" in label for label in labels)
@@ -724,6 +724,62 @@ def test_rename_and_delete_after_menu_closes(app, window, tmp_path, monkeypatch)
     assert view.model().rowCount() == 0
     assert not window.next_button.isEnabled()
     assert not window.reveal_button.isEnabled()
+
+
+def test_f5_rescans_folder_and_keeps_surviving_selection(app, window, tmp_path):
+    first, current, added, last = [tmp_path / f"{i}.png" for i in (1, 2, 3, 10)]
+    for path in (first, current, last):
+        Image.new("RGB", (8, 8)).save(path)
+    window.open_file(current)
+    finish_read(app, window)
+    view = window.thumbnail_list
+    view.selectAll()
+    window.canvas.set_zoom(2)
+
+    first.unlink()
+    Image.new("RGB", (8, 8)).save(added)
+    window.info_button.setFocus()
+    QTest.keyClick(window.info_button, Qt.Key.Key_F5)
+    wait_until(app, lambda: window.files == [current, added, last])
+    assert window._displayed_path == current and window.canvas.zoom() == 2
+    assert view.selected_paths() == [current, last]
+    assert window.position.text() == "1 / 3" and window.info_button.hasFocus()
+
+    current.unlink()
+    QTest.keyClick(window, Qt.Key.Key_F5)
+    wait_until(app, lambda: window._displayed_path == added)
+    for path in (added, last):
+        path.unlink()
+    QTest.keyClick(window, Qt.Key.Key_F5)
+    wait_until(app, lambda: window.current_path is None)
+    assert window.state_title.text() == "文件夹中没有图片"
+    Image.new("RGB", (8, 8)).save(first)
+    QTest.keyClick(window, Qt.Key.Key_F5)
+    wait_until(app, lambda: window._displayed_path == first)
+    assert view.selected_paths() == [first]
+
+
+def test_f5_refreshes_edited_photos_in_starred_view(app, window, tmp_path):
+    first, second, other = [tmp_path / f"{i}.png" for i in range(3)]
+    for path in (first, second, other):
+        Image.new("RGB", (8, 8), "red").save(path)
+    for path in (first, second):
+        window._favorite_store.set_favorite(path, True)
+    window.open_file(first)
+    finish_read(app, window)
+    window.favorite_filter.click()
+    view = window.thumbnail_list
+    second_row = view.model().index(1, 0)
+    wait_until(app, lambda: thumbnail_color(second_row) == "#ff0000")
+    Image.new("RGB", (16, 8), "blue").save(first)
+    Image.new("RGB", (16, 8), "lime").save(second)
+
+    window.canvas.setFocus()
+    QTest.keyClick(window.canvas, Qt.Key.Key_F5)
+    wait_until(app, lambda: window.canvas._image.pixelColor(0, 0).name() == "#0000ff")
+    wait_until(app, lambda: thumbnail_color(view.model().index(1, 0)) == "#00ff00")
+    assert window.favorite_filter.isChecked() and window.files == [first, second]
+    assert window.current_path == first and window.favorite_button.isChecked()
 
 
 @pytest.mark.parametrize("save_method", ["atomic", "file-removed", "folder-empty"])

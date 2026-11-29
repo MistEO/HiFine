@@ -119,14 +119,15 @@ class MainWindow(QMainWindow):
         QApplication.instance().aboutToQuit.connect(self._updates.stop)
         self._apply_settings(AppSettings.load(settings_store))
         self._reads.ready.connect(self._read_finished)
-        self._reads.folder_rescanned.connect(self._menu_folder_rescanned)
+        self._reads.folder_rescanned.connect(self._folder_rescanned)
         self._menu_watch = QFileSystemWatcher(self)
         self._menu_watch.fileChanged.connect(self._menu_file_changed)
         self._menu_refresh = QTimer(self, singleShot=True, interval=80)
-        self._menu_refresh.timeout.connect(self._rescan_menu_folder)
+        self._menu_refresh.timeout.connect(self._rescan_folder)
         self._menu_watch.directoryChanged.connect(lambda _: self._menu_refresh.start())
         self._menu_versions = {}
         self._menu_scan = None
+        self._manual_refresh = False
         self._file_busy = False
         self._trash_history = []
         self._close_after_operation = False
@@ -335,6 +336,7 @@ class MainWindow(QMainWindow):
         open_keys = bind((keys.Open,), self.choose_file)
         self._open_hint = f"将图片拖到这里，或按 {open_keys} 选择文件。"
         window_keys.append(("打开图片", open_keys))
+        window_keys.append(("刷新当前文件夹", bind(("F5",), self.refresh_folder)))
         button(window_keys, self.info_button, ("Tab",))
         button(window_keys, self.full_button, ("F11", keys.FullScreen))
         window_keys.append(("退出全屏", bind(("Escape",), self._leave_fullscreen)))
@@ -445,6 +447,7 @@ class MainWindow(QMainWindow):
         self.state_description.setVisible(bool(description))
         self.stage.setCurrentWidget(self.state)
         self._displayed_path = None
+        self._displayed_version = None
         self._update_favorite_button()
         self._set_zoom_enabled(False)
 
@@ -687,16 +690,23 @@ class MainWindow(QMainWindow):
         if new_watches:
             self._menu_watch.addPaths(new_watches)
 
-    def _rescan_menu_folder(self):
-        path = self.current_path or next(iter(self._menu_versions), None) or next(iter(self._folder_files), None)
-        if path is not None:
-            self._menu_scan = self._reads.rescan_folder(
-                path, self._menu_versions, self._folder_files)
+    def refresh_folder(self):
+        if self._folder is not None:
+            self._manual_refresh = True
+            self._menu_refresh.start()
 
-    def _menu_folder_rescanned(self, request, files, renamed):
+    def _rescan_folder(self):
+        if self._folder is not None:
+            path = self.current_path or next(iter(self._menu_versions), None) or next(iter(self._folder_files), None)
+            self._menu_scan = self._reads.rescan_folder(
+                self._folder, path, self._menu_versions, self._folder_files)
+
+    def _folder_rescanned(self, request, files, renamed, version):
         if request is not self._menu_scan or self._menu_refresh.isActive():
             return
         self._menu_scan = None
+        manual = self._manual_refresh
+        self._manual_refresh = False
         known = set(files)
         missing = [name for name in self._menu_watch.files() if Path(name) not in known]
         if missing:
@@ -704,7 +714,7 @@ class MainWindow(QMainWindow):
         # A replacement can arrive as a single directory change. Recheck the
         # menu targets even if Qt still lists their file watches.
         self._check_menu_files(self._menu_versions.keys() & known)
-        if len(files) == len(self._folder_files) and all(
+        if not manual and len(files) == len(self._folder_files) and all(
                 old.name == new.name for old, new in zip(self._folder_files, files)):
             return
         original_path, versions = request
@@ -720,15 +730,17 @@ class MainWindow(QMainWindow):
             except OSError as exc:
                 self.statusBar().showMessage(f"无法更新星标文件名：{exc}", 5000)
             self._check_menu_files(renamed.values())
+        if renamed or manual:
             self._load_favorites()
         self._menu_versions = {path: version for path, version in self._menu_versions.items() if path in known}
-        if not files:
+        if not files and original_path is not None:
             # Keep watching even when an editor temporarily removes the only image.
             self._menu_versions = versions or {original_path: None}
         self._folder_files = files
-        self._apply_visible_files(selected, selection)
+        reload_current = manual and original_path == self._displayed_path and version != self._displayed_version
+        self._apply_visible_files(selected, selection, reload_current=reload_current)
 
-    def _apply_visible_files(self, selected, selection=None):
+    def _apply_visible_files(self, selected, selection=None, *, reload_current=False):
         previous_files = self.files
         files = self._folder_files
         if self.favorite_filter.isChecked():
@@ -769,7 +781,7 @@ class MainWindow(QMainWindow):
         loading = self._reads.loading
         if loading:
             self._reads.reset()  # An earlier folder scan can no longer replace this list.
-        if loading or self._displayed_path is None or path.parts != self._displayed_path.parts:
+        if loading or reload_current or self._displayed_path is None or path.parts != self._displayed_path.parts:
             self._schedule_read(path, scan=False)
         else:
             self.current_path = path
@@ -805,6 +817,7 @@ class MainWindow(QMainWindow):
     def open_file(self, path):
         path = Path(os.path.abspath(Path(path).expanduser()))
         self._menu_scan = None
+        self._manual_refresh = False
         if self._folder != path.parent:
             self._clear_menu_watch()
         self._folder = path.parent
@@ -880,6 +893,7 @@ class MainWindow(QMainWindow):
         else:
             self.stage.setCurrentWidget(self.canvas)
             self._displayed_path = path
+            self._displayed_version = frame.version
             self._update_favorite_button()
             self.canvas.set_image(frame.image, keep_view=keep_view)
             self._set_zoom_enabled(True)

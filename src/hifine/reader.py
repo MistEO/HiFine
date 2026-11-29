@@ -86,7 +86,7 @@ class ImageReader(QObject):
     """Keep only the latest selection pending and reuse an in-flight neighbor."""
 
     ready = Signal(object, object, object, str)
-    folder_rescanned = Signal(object, object, object)
+    folder_rescanned = Signal(object, object, object, object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -117,22 +117,22 @@ class ImageReader(QObject):
         self._cache.set_limits(max_entries=max_entries, max_bytes=max_bytes)
         self.set_neighbors(self._neighbors)
 
-    def rescan_folder(self, path, menu_versions, known_files):
+    def rescan_folder(self, folder, path, menu_versions, known_files):
         versions = dict(menu_versions)
         request = (path, versions)
         known_names = {p.name for p in known_files}
 
         def scan():
             try:
-                files = list_images(path.parent)
-                if path.suffix.lower() not in SUPPORTED_EXTENSIONS and path.is_file():
+                files = list_images(folder)
+                if path is not None and path.suffix.lower() not in SUPPORTED_EXTENSIONS and path.is_file():
                     files = [path]  # A file opened through the "all files" filter.
             except FileNotFoundError:
                 files = []
             except OSError:
                 return
             renamed = _renamed_menu_files(versions, known_names, files)
-            self.folder_rescanned.emit(request, files, renamed)
+            self.folder_rescanned.emit(request, files, renamed, image_version(path) if path is not None else None)
 
         self._pool.start(scan)
         return request
