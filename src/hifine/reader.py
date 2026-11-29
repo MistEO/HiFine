@@ -86,6 +86,7 @@ class ImageReader(QObject):
     """Keep only the latest selection pending and reuse an in-flight neighbor."""
 
     ready = Signal(object, object, object, str)
+    recent_file_located = Signal(object, object, str)
     folder_rescanned = Signal(object, object, object, object)
 
     def __init__(self, parent=None):
@@ -135,6 +136,23 @@ class ImageReader(QObject):
             self.folder_rescanned.emit(request, files, renamed, image_version(path) if path is not None else None)
 
         self._pool.start(scan)
+        return request
+
+    def locate_recent_file(self, photo):
+        request = object()
+
+        def locate():
+            try:
+                path = photo if photo.is_file() else next(iter(list_images(photo.parent)), None)
+            except (FileNotFoundError, NotADirectoryError):
+                self.recent_file_located.emit(request, None, f"找不到文件夹：{photo.parent}")
+            except OSError as exc:
+                self.recent_file_located.emit(request, None, f"无法读取文件夹：{exc}")
+            else:
+                message = "" if path is not None else f"文件夹中没有可打开的图片：{photo.parent}"
+                self.recent_file_located.emit(request, path, message)
+
+        self._pool.start(locate)
         return request
 
     def request(self, path: Path, neighbors, scan=False):

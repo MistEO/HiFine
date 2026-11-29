@@ -1,5 +1,6 @@
 """HiFine's desktop window and image navigation."""
 
+from collections import Counter
 import os
 from pathlib import Path
 import sys
@@ -10,7 +11,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColorSpace, QDesktopServices, QGuiApplication, QImage, QKeySequence, QMovie, QShortcut, QTransform
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
-    QMessageBox, QStackedWidget, QVBoxLayout, QWidget,
+    QMenu, QMessageBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .canvas import ImageCanvas
@@ -21,6 +22,7 @@ from .file_menu import reveal_files, show_file_menu
 from .image_cache import image_version
 from .imaging import SUPPORTED_EXTENSIONS
 from .reader import ImageReader
+from .recent_folders import RecentFolders
 from .settings import AppSettings
 from .settings_dialog import SettingsDialog
 from .shortcuts_dialog import ShortcutsDialog
@@ -65,6 +67,11 @@ QScrollBar::handle:vertical { background: #515052; min-height: 26px; border-radi
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
 QToolTip { background: #343436; color: #efeee9; border: 1px solid #595756; padding: 4px; }
+QMenu#recentFolders { background: #292a2c; border: 1px solid #514e4b; padding: 4px; }
+QMenu#recentFolders::item { padding: 5px 14px; border-radius: 3px; }
+QMenu#recentFolders::item:selected { background: #493c31; color: #f5c695; }
+QMenu#recentFolders::item:disabled { color: #a5a19b; }
+QMenu#recentFolders::separator { height: 1px; background: #454548; margin: 4px 8px; }
 """
 
 
@@ -90,7 +97,7 @@ def _open_movie(path, parent):
 class MainWindow(QMainWindow):
     _file_operation_finished = Signal(object, object, object, str)
 
-    def __init__(self, sample_path=None, *, settings_store=None, favorite_store=None):
+    def __init__(self, sample_path=None, *, settings_store=None, favorite_store=None, recent_folders=None):
         super().__init__()
         self.setWindowTitle("HiFine")
         self.setAcceptDrops(True)
@@ -104,6 +111,8 @@ class MainWindow(QMainWindow):
         self._folder = None
         self._folder_files = []
         self._favorite_store = favorite_store if favorite_store is not None else FavoriteStore()
+        self._recent_folders = recent_folders if recent_folders is not None else RecentFolders()
+        self._recent_request = None
         self._favorites = set()
         self._filter_origin = None
         self.files = []
@@ -119,6 +128,7 @@ class MainWindow(QMainWindow):
         QApplication.instance().aboutToQuit.connect(self._updates.stop)
         self._apply_settings(AppSettings.load(settings_store))
         self._reads.ready.connect(self._read_finished)
+        self._reads.recent_file_located.connect(self._recent_file_located)
         self._reads.folder_rescanned.connect(self._folder_rescanned)
         self._menu_watch = QFileSystemWatcher(self)
         self._menu_watch.fileChanged.connect(self._menu_file_changed)
@@ -197,6 +207,16 @@ class MainWindow(QMainWindow):
         top.addWidget(self.favorite_button)
         self.reveal_button = ToolButton("reveal", "打开文件位置", self._reveal_current_file, text="文件位置")
         top.addWidget(self.reveal_button)
+        self.recent_button = ToolButton("history", "打开最近文件夹", text="最近文件夹")
+        self.recent_button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        recent_menu = QMenu(self.recent_button)
+        recent_menu.setObjectName("recentFolders")
+        recent_menu.setToolTipsVisible(True)
+        recent_menu.addAction("暂无最近文件夹").setEnabled(False)
+        recent_menu.aboutToShow.connect(self._populate_recent_folders)
+        self.recent_button.setMenu(recent_menu)
+        self.recent_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        top.addWidget(self.recent_button)
         top.addSpacing(4)
         top.addWidget(divider(True))
         top.addSpacing(4)
@@ -336,6 +356,7 @@ class MainWindow(QMainWindow):
         open_keys = bind((keys.Open,), self.choose_file)
         self._open_hint = f"将图片拖到这里，或按 {open_keys} 选择文件。"
         window_keys.append(("打开图片", open_keys))
+        button(window_keys, self.recent_button, ("Ctrl+Shift+O",))
         window_keys.append(("刷新当前文件夹", bind(("F5",), self.refresh_folder)))
         button(window_keys, self.info_button, ("Tab",))
         button(window_keys, self.full_button, ("F11", keys.FullScreen))
@@ -797,6 +818,53 @@ class MainWindow(QMainWindow):
         if paths := self._menu_watch.files() + self._menu_watch.directories():
             self._menu_watch.removePaths(paths)
 
+    def _populate_recent_folders(self):
+        menu = self.recent_button.menu()
+        menu.clear()
+        try:
+            photos = self._recent_folders.photos()
+        except OSError as exc:
+            menu.addAction("无法读取最近文件夹").setEnabled(False)
+            self.statusBar().showMessage(f"无法读取最近文件夹：{exc}", 5000)
+            return
+        if not photos:
+            menu.addAction("暂无最近文件夹").setEnabled(False)
+            menu.addAction("打开图片…", self.choose_file)
+            return
+
+        names = Counter(photo.parent.name.casefold() for photo in photos)
+        for photo in photos:
+            folder = photo.parent
+            location = QDir.toNativeSeparators(str(folder))
+            label = folder.name if folder.name and names[folder.name.casefold()] == 1 else location
+            label = menu.fontMetrics().elidedText(label, Qt.TextElideMode.ElideMiddle, min(600, self.width() - 80))
+            action = menu.addAction(label.replace("&", "&&"))
+            action.setToolTip(location)
+            action.triggered.connect(lambda checked=False, path=photo: self._open_recent_folder(path))
+        menu.addSeparator()
+        menu.addAction("清空记录", self._clear_recent_folders)
+        menu.setActiveAction(menu.actions()[0])
+
+    def _open_recent_folder(self, photo):
+        self._recent_request = self._reads.locate_recent_file(photo)
+
+    @Slot(object, object, str)
+    def _recent_file_located(self, request, path, message):
+        if request is not self._recent_request:
+            return
+        self._recent_request = None
+        if path is None:
+            self.statusBar().showMessage(message, 5000)
+        else:
+            self.open_file(path)
+
+    def _clear_recent_folders(self):
+        self._recent_request = None
+        try:
+            self._recent_folders.clear()
+        except OSError as exc:
+            self.statusBar().showMessage(f"无法清空最近文件夹：{exc}", 5000)
+
     def choose_file(self):
         start = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
         if self.current_path and not self._is_sample(self.current_path):
@@ -816,6 +884,7 @@ class MainWindow(QMainWindow):
 
     def open_file(self, path):
         path = Path(os.path.abspath(Path(path).expanduser()))
+        self._recent_request = None
         self._menu_scan = None
         self._manual_refresh = False
         if self._folder != path.parent:
@@ -839,6 +908,7 @@ class MainWindow(QMainWindow):
     def _go_to(self, index):
         if not 0 <= index < len(self.files) or index == self._index:
             return
+        self._recent_request = None
         self._direction = 1 if index > self._index else -1
         self._index = index
         self._schedule_read(self.files[index], scan=False)
@@ -897,6 +967,11 @@ class MainWindow(QMainWindow):
             self._update_favorite_button()
             self.canvas.set_image(frame.image, keep_view=keep_view)
             self._set_zoom_enabled(True)
+            if not self._is_sample(path):
+                try:
+                    self._recent_folders.remember(path)
+                except OSError as exc:
+                    self.statusBar().showMessage(f"无法保存最近文件夹：{exc}", 5000)
             if details.get("animated"):
                 self._start_animation(path, details.get("animation_orientation", 1))
 
@@ -906,6 +981,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self._updates.stop()
+        self._recent_request = None
         self._clear_menu_watch()
         self._loading_hint.stop()
         self._reads.reset()
@@ -982,8 +1058,10 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, "info_panel"):
-            self.reveal_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon
-                                                  if self.width() >= 760 else Qt.ToolButtonStyle.ToolButtonIconOnly)
+            folder_style = (Qt.ToolButtonStyle.ToolButtonTextBesideIcon if self.width() >= 840
+                            else Qt.ToolButtonStyle.ToolButtonIconOnly)
+            for button in (self.reveal_button, self.recent_button):
+                button.setToolButtonStyle(folder_style)
             self.thumbnail_list.setFixedWidth(max(105, min(176, round(self.width() * 0.15))))
             self.info_panel.setFixedWidth(max(205, min(278, round(self.width() * 0.235))))
 

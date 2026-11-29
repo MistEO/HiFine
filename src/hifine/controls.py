@@ -33,6 +33,10 @@ def glyph(name, color="#cfccc6"):
             line((11, 6), (9, 4), (3, 4), (3, 20), (20, 20), (20, 14))
             line((11, 13), (20, 4))
             line((14, 4), (20, 4), (20, 10))
+        elif name == "history":
+            painter.drawArc(QRectF(3, 3, 18, 18), 160 * 16, -310 * 16)
+            line((3, 4), (3, 9), (8, 9))
+            line((12, 7), (12, 12), (15, 14))
         elif name == "keyboard":
             painter.drawRoundedRect(QRectF(2, 5, 20, 14), 2, 2)
             for y in (9, 12):
@@ -92,7 +96,7 @@ def glyph(name, color="#cfccc6"):
 
 
 class ToolButton(QToolButton):
-    def __init__(self, name, title, callback, *, text="", checkable=False):
+    def __init__(self, name, title, callback=None, *, text="", checkable=False):
         super().__init__()
         self._key_hint = ""
         self.mouse_focus_target = None
@@ -109,7 +113,8 @@ class ToolButton(QToolButton):
             self.setText(text)
             self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if name
                                     else Qt.ToolButtonStyle.ToolButtonTextOnly)
-        self.clicked.connect(callback)
+        if callback is not None:
+            self.clicked.connect(callback)
 
     def describe(self, title, keys=None):
         if keys is not None:

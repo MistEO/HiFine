@@ -19,6 +19,7 @@ from hifine import file_menu, reader
 from hifine.app import SAMPLE
 from hifine.favorites import FavoriteStore
 from hifine.file_clipboard import read_file_clipboard, write_file_clipboard
+from hifine.recent_folders import RecentFolders
 from hifine.settings import AppSettings
 from hifine.settings_dialog import SettingsDialog
 from hifine.viewer import MainWindow
@@ -41,7 +42,8 @@ def settings_store(tmp_path):
 @pytest.fixture()
 def window(app, settings_store, tmp_path):
     widget = MainWindow(sample_path=SAMPLE, settings_store=settings_store,
-                        favorite_store=FavoriteStore(tmp_path / "profile" / "favorites.sqlite3"))
+                        favorite_store=FavoriteStore(tmp_path / "profile" / "favorites.sqlite3"),
+                        recent_folders=RecentFolders(tmp_path / "profile" / "recent-folders.sqlite3"))
     widget.show()
     widget.activateWindow()
     app.processEvents()
@@ -142,6 +144,7 @@ def test_read_error_wraps_long_filename_after_resizing(app, window, tmp_path):
     window.open_file(path)
     finish_read(app, window)
     assert window.state_title.text() == "无法打开这张图片"
+    assert window._recent_folders.photos() == []
     description = window.state_description
     assert path.name in description.toPlainText()
     for width in (600, 1200):
@@ -247,6 +250,128 @@ def test_open_sample_shows_three_bundled_thumbnails(app, window):
     assert model.rowCount() == 3
     rows = [model.index(row, 0) for row in range(3)]
     wait_until(app, lambda: all(thumbnail_color(row) for row in rows))
+    assert window._recent_folders.photos() == []
+
+
+def test_recent_folder_menu_resumes_last_photo_after_restart(app, window, settings_store, tmp_path):
+    first, last = (tmp_path / "春" / "A&B" / name for name in ("2.png", "10.png"))
+    other = tmp_path / "秋" / "A&B" / "other.png"
+    for photo in (first, last, other):
+        photo.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (8, 8)).save(photo)
+    window.open_file(first)
+    finish_read(app, window)
+    window.navigate(1)
+    finish_read(app, window)
+    window.open_file(other)
+    finish_read(app, window)
+    window.close()
+
+    history = RecentFolders(window._recent_folders.database)
+    reopened = MainWindow(sample_path=SAMPLE, settings_store=settings_store, favorite_store=window._favorite_store,
+                          recent_folders=history)
+    try:
+        reopened.resize(600, 380)
+        reopened.show()
+        reopened.activateWindow()
+        reopened.open_sample()
+        finish_read(app, reopened)
+        button = reopened.recent_button
+        shortcut = QKeySequence("Ctrl+Shift+O")
+        assert button.x() > reopened.reveal_button.x()
+        assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+        assert shortcut.toString(QKeySequence.SequenceFormat.NativeText) in button.toolTip()
+
+        QTest.keySequence(reopened, shortcut)
+        menu = button.menu()
+        wait_until(app, menu.isVisible)
+        app.processEvents()
+        newest, older = menu.actions()[:2]
+        assert newest.toolTip() == str(other.parent) and older.toolTip() == str(last.parent)
+        assert newest.text() != older.text() and "&&" in older.text()
+        assert menu.activeAction() is newest
+        QTest.keyClick(menu, Qt.Key.Key_Down)
+        QTest.keyClick(menu, Qt.Key.Key_Return)
+        wait_until(app, lambda: reopened._displayed_path == last)
+        assert reopened.files == [first, last] and history.photos() == [last, other]
+
+        reopened.resize(1000, 650)
+        app.processEvents()
+        assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        wait_until(app, menu.isVisible)
+        app.processEvents()
+        clear = menu.actions()[-1]
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(clear).center())
+        assert not history.photos() and reopened._displayed_path == last
+        app.processEvents()
+        QTest.keySequence(reopened, shortcut)
+        wait_until(app, menu.isVisible)
+        assert not menu.actions()[0].isEnabled() and menu.actions()[0].text() == "暂无最近文件夹"
+        QTest.keyClick(menu, Qt.Key.Key_Escape)
+    finally:
+        dispose_window(reopened)
+
+
+def test_recent_folder_with_moved_photo_empty_or_offline(app, window, tmp_path):
+    album = tmp_path / "照片"
+    album.mkdir()
+    moved = album / "cover.png"
+    current = tmp_path / "current.png"
+    for photo in (moved, current):
+        Image.new("RGB", (8, 8)).save(photo)
+        window.open_file(photo)
+        finish_read(app, window)
+    moved.unlink()
+
+    def choose_album():
+        QTest.mouseClick(window.recent_button, Qt.MouseButton.LeftButton)
+        menu = window.recent_button.menu()
+        wait_until(app, menu.isVisible)
+        action = next(entry for entry in menu.actions() if entry.toolTip() == str(album))
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center())
+
+    choose_album()
+    wait_until(app, lambda: "没有可打开的图片" in window.statusBar().currentMessage())
+    assert window._displayed_path == current
+    album.rmdir()
+    choose_album()
+    wait_until(app, lambda: "找不到文件夹" in window.statusBar().currentMessage())
+    assert window._displayed_path == current
+    album.mkdir()
+    for name in ("10.png", "2.png"):
+        Image.new("RGB", (8, 8)).save(album / name)
+    choose_album()
+    wait_until(app, lambda: window._displayed_path == album / "2.png")
+    assert window.files == [album / "2.png", album / "10.png"]
+
+
+def test_slow_recent_lookup_cannot_replace_a_later_open(app, window, tmp_path, monkeypatch):
+    album = tmp_path / "album"
+    album.mkdir()
+    old, new = album / "old.png", tmp_path / "new.png"
+    for photo in (old, new):
+        Image.new("RGB", (8, 8)).save(photo)
+    started, release = Event(), Event()
+    list_images = reader.list_images
+
+    def slow_scan(directory):
+        if directory == album:
+            started.set()
+            assert release.wait(10)
+        return list_images(directory)
+
+    monkeypatch.setattr(reader, "list_images", slow_scan)
+    window._open_recent_folder(album / "moved.png")
+    try:
+        wait_until(app, started.is_set)
+        window.open_file(new)
+        finish_read(app, window)
+    finally:
+        release.set()
+    assert window._reads._pool.waitForDone(5000)
+    app.processEvents()
+    assert window.current_path == new and window._recent_folders.photos() == [new]
 
 
 def test_settings_descriptions_fit_when_dialog_is_shrunk(app, window):
@@ -442,6 +567,8 @@ def test_shortcut_help_preserves_thumbnail_selection_and_focus(app, window, tmp_
         assert any(native in label for label in labels)
     assert any("星标" in label for label in labels)
     assert "复制文件名" in labels
+    assert "打开最近文件夹" in labels
+    assert QKeySequence("Ctrl+Shift+O").toString(QKeySequence.SequenceFormat.NativeText) in labels
     assert any("点击" in label for label in labels)
     assert window.current_path == paths[-2] and view.selected_paths() == paths[-2:]
     QTest.keyClick(app.focusWidget(), Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
