@@ -26,7 +26,10 @@ def glyph(name, color="#cfccc6"):
         def line(*coords):
             painter.drawPolyline(QPolygonF([QPointF(x, y) for x, y in coords]))
 
-        if name == "reveal":
+        if name == "copy":
+            painter.drawRoundedRect(QRectF(8, 8, 13, 13), 2, 2)
+            line((8, 16), (3, 16), (3, 3), (16, 3), (16, 8))
+        elif name == "reveal":
             line((11, 6), (9, 4), (3, 4), (3, 20), (20, 20), (20, 14))
             line((11, 13), (20, 4))
             line((14, 4), (20, 4), (20, 10))
@@ -135,6 +138,10 @@ class ElidedLabel(QLabel):
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._full_text = ""
+
+    @property
+    def full_text(self):
+        return self._full_text
 
     def set_full_text(self, text):
         self._full_text = text

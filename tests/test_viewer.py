@@ -437,16 +437,69 @@ def test_shortcut_help_preserves_thumbnail_selection_and_focus(app, window, tmp_
     wait_until(app, view.hasFocus)
     keys = QKeySequence.StandardKey
     for key in (keys.SelectAll, keys.Copy, keys.Cut, keys.Paste, keys.Delete,
-                keys.Open, "Tab", "F6", "Shift+F", "F11"):
+                keys.Open, "Tab", "F6", "Shift+F", "F11", "Ctrl+Shift+C"):
         native = QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
         assert any(native in label for label in labels)
     assert any("星标" in label for label in labels)
+    assert "复制文件名" in labels
     assert any("点击" in label for label in labels)
     assert window.current_path == paths[-2] and view.selected_paths() == paths[-2:]
     QTest.keyClick(app.focusWidget(), Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
     assert view.selected_paths() == paths
     assert window.position.text() == "7 / 8"
     assert "已选 8 张" in window.selection_label.text()
+
+
+def test_copy_filename_button_and_shortcut(app, window, tmp_path):
+    button = window.copy_filename_button
+    shortcut = QKeySequence("Ctrl+Shift+C")
+    clipboard = app.clipboard()
+    assert not button.isEnabled()
+    assert shortcut.toString(QKeySequence.SequenceFormat.NativeText) in button.toolTip()
+
+    first = tmp_path / ("01 " + "秋日散步" * 10 + ".原片.png")
+    second = tmp_path / "02 日落.修订.PNG"
+    for path in (first, second):
+        Image.new("RGB", (8, 8)).save(path)
+    window.resize(600, 380)
+    window.open_file(first)
+    finish_read(app, window)
+    assert window.filename.text() != first.name
+    view = window.thumbnail_list
+    view.selectAll()
+    QTest.keySequence(view, QKeySequence(QKeySequence.StandardKey.Copy))
+    assert read_file_clipboard(clipboard).paths == (first, second)
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    assert clipboard.text() == first.name and not clipboard.mimeData().hasUrls()
+    assert view.hasFocus() and view.selected_paths() == [first, second]
+    assert window.statusBar().currentMessage() == "已复制文件名"
+
+    window.resize(760, 380)
+    window.canvas.setFocus()
+    QTest.keyClick(window.canvas, Qt.Key.Key_Right)
+    finish_read(app, window)
+    assert window.filename.text() == second.name
+    QTest.keySequence(window.canvas, shortcut)
+    assert clipboard.text() == second.name
+
+    window.favorite_filter.click()
+    assert not button.isEnabled()
+    QTest.keySequence(view, shortcut)
+    assert clipboard.text() == second.name
+
+
+def test_copy_filename_follows_the_header_during_loading(app, window, blocked_prefetch):
+    next_photo, release, _ = blocked_prefetch
+    previous = window.current_path
+    window.navigate(1)
+    window.copy_filename_button.click()
+    assert app.clipboard().text() == previous.name
+
+    wait_until(app, lambda: window.stage.currentWidget() is window.state)
+    window.copy_filename_button.click()
+    assert app.clipboard().text() == next_photo.name
+    release.set()
+    finish_read(app, window)
 
 
 def test_thumbnail_shortcuts_preserve_copying_metadata(app, window, tmp_path):

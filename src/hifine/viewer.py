@@ -180,7 +180,9 @@ class MainWindow(QMainWindow):
         top.addWidget(brand)
         top.addSpacing(8)
         top.addWidget(divider(True))
-        top.addSpacing(8)
+        self.copy_filename_button = ToolButton("copy", "复制文件名", self._copy_filename)
+        self.copy_filename_button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        top.addWidget(self.copy_filename_button)
         identity = QVBoxLayout()
         identity.setSpacing(0)
         identity.setAlignment(Qt.AlignmentFlag.AlignVCenter)
@@ -344,6 +346,7 @@ class MainWindow(QMainWindow):
         button(photo_keys, self.next_button, ("Right", "Down"), repeat=True)
         button(photo_keys, self.favorite_button, ("F",))
         button(photo_keys, self.favorite_filter, ("Shift+F",))
+        button(photo_keys, self.copy_filename_button, ("Ctrl+Shift+C",))
         button(photo_keys, self.reveal_button, ("Return", "Enter"), browsing)
         button(photo_keys, self.play_button, ("Space",), browsing)
         photo_keys.append(("移到回收站（画布）", bind((keys.Delete,), self._trash_displayed, (self.canvas,))))
@@ -489,6 +492,12 @@ class MainWindow(QMainWindow):
     def _set_zoom_enabled(self, enabled):
         for button in (self.zoom_button, self.fit_button, self.minus_button, self.plus_button):
             button.setEnabled(enabled)
+
+    def _copy_filename(self):
+        name = self.filename.full_text
+        if name:
+            QApplication.clipboard().setText(name)
+            self.statusBar().showMessage("已复制文件名", 3000)
 
     def copy_files(self, paths, *, cut=False):
         if not paths:
@@ -945,6 +954,7 @@ class MainWindow(QMainWindow):
         self.thumbnail_list.select_row(self._index)
         self.favorite_filter.setEnabled(bool(self._folder_files) or self.favorite_filter.isChecked())
         self._update_favorite_button()
+        self.copy_filename_button.setEnabled(self.current_path is not None)
         self.reveal_button.setEnabled(self.current_path is not None)
         self.prev_button.setEnabled(self._index > 0)
         self.next_button.setEnabled(0 <= self._index < len(self.files) - 1)
