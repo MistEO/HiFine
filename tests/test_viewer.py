@@ -304,7 +304,11 @@ def test_recent_folder_menu_resumes_last_photo_after_restart(app, window, settin
         clear = menu.actions()[-1]
         QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(clear).center())
         assert not history.photos() and reopened._displayed_path == last
-        app.processEvents()
+        wait_until(app, lambda: not menu.isVisible())
+        if app.platformName() == "offscreen":
+            # On macOS the offscreen plugin can leave no active window after a popup closes.
+            reopened.activateWindow()
+        assert QTest.qWaitForWindowActive(reopened)
         QTest.keySequence(reopened, shortcut)
         wait_until(app, menu.isVisible)
         assert not menu.actions()[0].isEnabled() and menu.actions()[0].text() == "暂无最近文件夹"
