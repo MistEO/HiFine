@@ -2,7 +2,7 @@
 
 from math import ceil
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF, QTextOption
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QSizePolicy,
@@ -29,6 +29,9 @@ def glyph(name, color="#cfccc6"):
         if name == "copy":
             painter.drawRoundedRect(QRectF(8, 8, 13, 13), 2, 2)
             line((8, 16), (3, 16), (3, 3), (16, 3), (16, 8))
+        elif name == "close":
+            line((5, 5), (19, 19))
+            line((5, 19), (19, 5))
         elif name == "reveal":
             line((11, 6), (9, 4), (3, 4), (3, 20), (20, 20), (20, 14))
             line((11, 13), (20, 4))
@@ -195,6 +198,55 @@ class WrappedText(QTextEdit):
         document = self.document().clone()
         document.setTextWidth(max(1, width))
         return ceil(document.size().height())
+
+
+class Toast(QFrame):
+    """One floating notification above the viewer toolbar."""
+
+    def __init__(self, parent, footer, icon, action):
+        super().__init__(parent)
+        self.setObjectName("toast")
+        self._footer = footer
+        self._timer = QTimer(self, singleShot=True)
+        self._timer.timeout.connect(self.hide)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 10, 16, 16)
+        layout.setSpacing(6)
+        header = QHBoxLayout()
+        header.setSpacing(8)
+        logo = QLabel()
+        logo.setPixmap(icon.pixmap(QSize(18, 18), self.devicePixelRatioF()))
+        header.addWidget(logo)
+        header.addWidget(QLabel("HiFine"), 1)
+        close = ToolButton("close", "关闭通知", self.hide)
+        close.setFixedSize(26, 26)
+        close.setIconSize(QSize(16, 16))
+        close.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        header.addWidget(close)
+        layout.addLayout(header)
+        self.message = WrappedText(Qt.AlignmentFlag.AlignLeft, selectable=True)
+        self.message.setObjectName("toastMessage")
+        layout.addWidget(self.message)
+        self._action = action
+        action.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        layout.addWidget(action)
+        self.hide()
+
+    def notify(self, text, timeout=5000, *, show_action=False):
+        self._timer.stop()
+        self.message.setPlainText(text)
+        self._action.setVisible(show_action)
+        self.show()
+        self.raise_()
+        self.reposition()
+        if timeout:
+            self._timer.start(timeout)
+
+    def reposition(self):
+        width = 336
+        height = min(self.layout().totalHeightForWidth(width), self.parentWidget().height() - 140)
+        self.setGeometry(self.parentWidget().width() - width - 16,
+                         self.parentWidget().height() - self._footer.height() - height - 16, width, height)
 
 
 def divider(vertical=False):

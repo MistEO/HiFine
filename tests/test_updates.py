@@ -296,9 +296,9 @@ def test_viewer_uses_saved_cdk_and_opens_the_local_package(mirror, monkeypatch, 
         assert query(mirror.requests[0])["cdk"] == [CDK]
         path, = paths
         assert path.read_bytes() == PACKAGE
-        message = window.statusBar().currentMessage()
+        message = window.toast.message.toPlainText()
         assert ("0.10.0" if can_open else path.name) in message
-        assert window.statusBar().isVisible()
+        assert window.toast.isVisible()
     finally:
         window.close()
         window.deleteLater()
@@ -330,10 +330,10 @@ def test_saving_cdk_reports_only_the_latest_check(mirror, app, tmp_path, monkeyp
         mirror.wait(2)
 
         assert [query(url)["cdk"] for url in mirror.requests] == [["previous-key"], [CDK]]
-        message = window.statusBar().currentMessage()
+        message = window.toast.message.toPlainText()
         assert result in message and CDK not in message
         assert warnings == ([message] if warns else [])
-        assert window.statusBar().isVisible()
+        assert window.toast.isVisible()
     finally:
         window.close()
         window.deleteLater()

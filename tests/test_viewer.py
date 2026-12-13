@@ -81,6 +81,27 @@ def request_menu(app, widget, point):
     app.sendEvent(widget, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, point, widget.mapToGlobal(point)))
 
 
+def test_toast_floats_above_toolbar_and_replaces_previous_notice(app, window):
+    canvas = window.canvas.geometry()
+    toast = window.toast
+    toast.notify("已复制文件名", 10)
+    short_height = toast.height()
+    toast.notify("正在粘贴图片…" + "a" * 180, timeout=0)
+    QTest.qWait(30)
+    assert toast.isVisible() and toast.height() > short_height
+    assert window.canvas.geometry() == canvas
+    window.resize(600, 380)
+    app.processEvents()
+    footer = window.favorite_filter.parentWidget()
+    assert toast.x() + toast.width() == window.width() - 16
+    assert toast.y() + toast.height() == footer.y() - 16
+    close = next(b for b in toast.findChildren(QAbstractButton) if b.accessibleName() == "关闭通知")
+    QTest.mouseClick(close, Qt.MouseButton.LeftButton)
+    assert not toast.isVisible()
+    toast.notify("已粘贴 1 张图片", 10)
+    wait_until(app, lambda: not toast.isVisible())
+
+
 def test_star_filter_navigation_bulk_copy_and_unmark(app, window, tmp_path):
     window.resize(600, 380)
     paths = [tmp_path / f"{n}.jpg" for n in range(4)]
@@ -336,11 +357,11 @@ def test_recent_folder_with_moved_photo_empty_or_offline(app, window, tmp_path):
         QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center())
 
     choose_album()
-    wait_until(app, lambda: "没有可打开的图片" in window.statusBar().currentMessage())
+    wait_until(app, lambda: "没有可打开的图片" in window.toast.message.toPlainText())
     assert window._displayed_path == current
     album.rmdir()
     choose_album()
-    wait_until(app, lambda: "找不到文件夹" in window.statusBar().currentMessage())
+    wait_until(app, lambda: "找不到文件夹" in window.toast.message.toPlainText())
     assert window._displayed_path == current
     album.mkdir()
     for name in ("10.png", "2.png"):
@@ -603,7 +624,7 @@ def test_copy_filename_button_and_shortcut(app, window, tmp_path):
     QTest.mouseClick(button, Qt.MouseButton.LeftButton)
     assert clipboard.text() == first.name and not clipboard.mimeData().hasUrls()
     assert view.hasFocus() and view.selected_paths() == [first, second]
-    assert window.statusBar().currentMessage() == "已复制文件名"
+    assert window.toast.message.toPlainText() == "已复制文件名"
 
     window.resize(760, 380)
     window.canvas.setFocus()
@@ -686,8 +707,8 @@ def test_paste_in_bundled_samples_keeps_cut_photo_on_clipboard(app, window, tmp_
     wait_until(app, lambda: not window._file_busy)
     assert photo.is_file() and not (samples / photo.name).exists()
     assert read_file_clipboard(app.clipboard()) == snapshot
-    assert "目标文件夹" in window.statusBar().currentMessage()
-    assert window.statusBar().toolTip() == window.statusBar().currentMessage()
+    assert "目标文件夹" in window.toast.message.toPlainText()
+    assert window.toast.isVisible()
 
 
 @pytest.fixture

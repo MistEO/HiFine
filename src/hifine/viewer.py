@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from .canvas import ImageCanvas
-from .controls import ElidedLabel, InfoPanel, ToolButton, WrappedText, divider, glyph
+from .controls import ElidedLabel, InfoPanel, Toast, ToolButton, WrappedText, divider, glyph
 from .favorites import FavoriteStore
 from .file_clipboard import finish_file_paste, read_file_clipboard, transfer_files, write_file_clipboard
 from .file_menu import reveal_files, show_file_menu
@@ -47,6 +47,11 @@ QWidget { color: #eeeae4; font-size: 13px; }
 QFrame#header, QFrame#footer, QFrame#panel, QWidget#infoContent, QScrollArea {
     background: #232426;
 }
+QFrame#toast { background: #2b2c2f; border: 1px solid #505155; border-radius: 12px; }
+QFrame#toast QLabel { color: #c7c7cc; font-size: 12px; }
+QTextEdit#toastMessage { background: transparent; color: #fafafa; font-size: 14px; }
+QToolButton#toastAction { background: #414246; border-color: #535459; }
+QToolButton#toastAction:hover { background: #505156; }
 QWidget#state { background: #18191b; }
 QFrame#divider { background: #38383a; border: none; }
 QLabel#brand { font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 24px;
@@ -152,15 +157,6 @@ class MainWindow(QMainWindow):
         self._had_maximized = False
         self._displayed_path = None
         self._setup_view()
-        bar = self.statusBar()
-        bar.setSizeGripEnabled(False)
-        bar.setStyleSheet(BUTTON_STYLE + "QStatusBar { background: #232426; color: #f1bc86; padding-left: 12px; }")
-        self.undo_trash_button = ToolButton(None, "撤销上一次删除", self.undo_trash, text="撤销删除")
-        bar.addPermanentWidget(self.undo_trash_button)
-        self.undo_trash_button.hide()
-        bar.hide()
-        bar.messageChanged.connect(bar.setToolTip)
-        bar.messageChanged.connect(lambda text: bar.setVisible(bool(text)))
         self._setup_shortcuts()
         self._show_state("打开一张图片", self._open_hint)
         self._update_navigation()
@@ -325,6 +321,9 @@ class MainWindow(QMainWindow):
         self.fit_button = ToolButton("fit", "适应窗口", self.canvas.fit, checkable=True)
         group(self.minus_button, self.zoom_button, self.plus_button, divider(True), self.fit_button)
         layout.addWidget(footer)
+        self.undo_trash_button = ToolButton(None, "撤销上一次删除", self.undo_trash, text="撤销删除")
+        self.undo_trash_button.setObjectName("toastAction")
+        self.toast = Toast(root, footer, app_icon, self.undo_trash_button)
         self.canvas.zoom_changed.connect(self._set_zoom_label)
         self._set_zoom_label(self.canvas.zoom(), True)
 
@@ -429,7 +428,7 @@ class MainWindow(QMainWindow):
         self._updates.start(self._settings.mirrorchyan_cdk)
 
     def _show_update_notice(self, message):
-        self.statusBar().showMessage(message, 15_000)
+        self.toast.notify(message, 15_000)
 
     def _open_installer(self, version, path):
         if QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
@@ -476,7 +475,7 @@ class MainWindow(QMainWindow):
         try:
             self._favorites = self._favorite_store.in_folder(self._folder)
         except OSError as exc:
-            self.statusBar().showMessage(f"无法读取星标：{exc}", 5000)
+            self.toast.notify(f"无法读取星标：{exc}")
         self.thumbnail_list.set_favorites(self._favorites)
 
     def _update_favorite_button(self):
@@ -495,7 +494,7 @@ class MainWindow(QMainWindow):
         try:
             self._favorite_store.set_favorite(path, marked)
         except OSError as exc:
-            self.statusBar().showMessage(f"无法保存星标：{exc}", 5000)
+            self.toast.notify(f"无法保存星标：{exc}")
         else:
             if marked:
                 self._favorites.add(path)
@@ -521,7 +520,7 @@ class MainWindow(QMainWindow):
         name = self.filename.full_text
         if name:
             QApplication.clipboard().setText(name)
-            self.statusBar().showMessage("已复制文件名", 3000)
+            self.toast.notify("已复制文件名", 3000)
 
     def copy_files(self, paths, *, cut=False):
         if not paths:
@@ -531,7 +530,7 @@ class MainWindow(QMainWindow):
             # A paste in the system file manager can remove these files later.
             self._watch_folder()
         verb = "剪切" if cut else "复制"
-        self.statusBar().showMessage(f"已{verb} {len(paths)} 张图片", 3000)
+        self.toast.notify(f"已{verb} {len(paths)} 张图片", 3000)
 
     def paste_files(self):
         if self._file_busy or self._folder is None:
@@ -541,7 +540,7 @@ class MainWindow(QMainWindow):
             return
         folder = self._folder
         if self.sample_path is not None and folder == self.sample_path.parent:
-            self.statusBar().showMessage("请先打开目标文件夹中的一张照片，再粘贴。", 5000)
+            self.toast.notify("请先打开目标文件夹中的一张照片，再粘贴。")
             return
 
         def paste():
@@ -560,7 +559,7 @@ class MainWindow(QMainWindow):
                 if self.favorite_filter.isChecked():
                     self._apply_visible_files(self.current_path or self._filter_origin)
                 self._update_favorite_button()
-            return f"已粘贴 {len(result.destinations)} 张图片", result.errors
+            return f"已粘贴 {len(result.destinations)} 张图片", result.errors, False
 
         self._run_file_operation(folder, "正在粘贴图片…", paste, finish)
 
@@ -572,7 +571,7 @@ class MainWindow(QMainWindow):
         if self._file_busy or not paths:
             return
         if any(self._is_sample(path) for path in paths):
-            self.statusBar().showMessage("示例照片保留在安装目录中。", 5000)
+            self.toast.notify("示例照片保留在安装目录中。")
             return
         if len(paths) > 1:
             answer = QMessageBox.question(self, "移到回收站", f"将选中的 {len(paths)} 张图片移到回收站？",
@@ -602,7 +601,7 @@ class MainWindow(QMainWindow):
             message = f"已将 {moved} 张图片移到回收站"
             if moved > len(records):
                 message += f"，其中 {moved - len(records)} 张请从系统回收站还原"
-            return message, errors
+            return message, errors, bool(records)
 
         self._run_file_operation(paths[0].parent, "正在将图片移到回收站…", trash, finish)
 
@@ -627,14 +626,13 @@ class MainWindow(QMainWindow):
             self._trash_history.pop()
             if pending:
                 self._trash_history.append(pending)
-            return f"已还原 {len(records) - len(errors)} 张图片", errors
+            return f"已还原 {len(records) - len(errors)} 张图片", errors, bool(pending)
 
         self._run_file_operation(records[0].original.parent, "正在还原图片…", restore, finish)
 
     def _run_file_operation(self, folder, message, work, finish):
         self._file_busy = True
-        self.undo_trash_button.setEnabled(False)
-        self.statusBar().showMessage(message)
+        self.toast.notify(message, timeout=0)
 
         def run():
             try:
@@ -652,10 +650,8 @@ class MainWindow(QMainWindow):
         if folder == self._folder:
             self._watch_folder()
             self._menu_refresh.start()
-        message, errors = ("文件操作失败", [error]) if error else finish(result)
-        self.undo_trash_button.setEnabled(bool(self._trash_history))
-        self.undo_trash_button.setVisible(bool(self._trash_history))
-        self.statusBar().showMessage(message, 5000)
+        message, errors, can_undo = ("文件操作失败", [error], False) if error else finish(result)
+        self.toast.notify(message, show_action=can_undo)
         if errors:
             dialog = QMessageBox(QMessageBox.Icon.Warning, "文件操作", f"{len(errors)} 项操作失败\n{errors[0]}",
                                  parent=self)
@@ -749,7 +745,7 @@ class MainWindow(QMainWindow):
             try:
                 self._favorite_store.move_stars(renamed)
             except OSError as exc:
-                self.statusBar().showMessage(f"无法更新星标文件名：{exc}", 5000)
+                self.toast.notify(f"无法更新星标文件名：{exc}")
             self._check_menu_files(renamed.values())
         if renamed or manual:
             self._load_favorites()
@@ -825,7 +821,7 @@ class MainWindow(QMainWindow):
             photos = self._recent_folders.photos()
         except OSError as exc:
             menu.addAction("无法读取最近文件夹").setEnabled(False)
-            self.statusBar().showMessage(f"无法读取最近文件夹：{exc}", 5000)
+            self.toast.notify(f"无法读取最近文件夹：{exc}")
             return
         if not photos:
             menu.addAction("暂无最近文件夹").setEnabled(False)
@@ -854,7 +850,7 @@ class MainWindow(QMainWindow):
             return
         self._recent_request = None
         if path is None:
-            self.statusBar().showMessage(message, 5000)
+            self.toast.notify(message)
         else:
             self.open_file(path)
 
@@ -863,7 +859,7 @@ class MainWindow(QMainWindow):
         try:
             self._recent_folders.clear()
         except OSError as exc:
-            self.statusBar().showMessage(f"无法清空最近文件夹：{exc}", 5000)
+            self.toast.notify(f"无法清空最近文件夹：{exc}")
 
     def choose_file(self):
         start = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
@@ -971,7 +967,7 @@ class MainWindow(QMainWindow):
                 try:
                     self._recent_folders.remember(path)
                 except OSError as exc:
-                    self.statusBar().showMessage(f"无法保存最近文件夹：{exc}", 5000)
+                    self.toast.notify(f"无法保存最近文件夹：{exc}")
             if details.get("animated"):
                 self._start_animation(path, details.get("animation_orientation", 1))
 
@@ -1057,6 +1053,8 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if hasattr(self, "toast") and self.toast.isVisible():
+            self.toast.reposition()
         if hasattr(self, "info_panel"):
             folder_style = (Qt.ToolButtonStyle.ToolButtonTextBesideIcon if self.width() >= 840
                             else Qt.ToolButtonStyle.ToolButtonIconOnly)
