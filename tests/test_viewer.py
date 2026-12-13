@@ -1092,7 +1092,9 @@ def test_neighbors_are_decoded_before_navigation_and_reused(app, window, tmp_pat
     assert decoded == [middle, last, first]
     assert window.canvas._image.pixelColor(0, 0).red() == 80
     for key, shade in ((Qt.Key.Key_Left, 40), (Qt.Key.Key_Right, 80),
-                       (Qt.Key.Key_Down, 120), (Qt.Key.Key_Up, 80)):
+                       (Qt.Key.Key_Down, 120), (Qt.Key.Key_Up, 80),
+                       (Qt.Key.Key_A, 40), (Qt.Key.Key_D, 80),
+                       (Qt.Key.Key_S, 120), (Qt.Key.Key_W, 80)):
         QTest.keyClick(window.thumbnail_list, key)
         finish_read(app, window, prefetch=True)
         assert window.canvas._image.pixelColor(0, 0).red() == shade
