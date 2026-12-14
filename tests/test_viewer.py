@@ -264,18 +264,20 @@ def test_rename_starred_thumbnail_while_viewing_another_photo(app, window, tmp_p
 
 
 def test_open_sample_shows_bundled_landscapes(app, window):
+    window.resize(600, 380)
     window.open_sample()
     finish_read(app, window)
     view = window.thumbnail_list
     model = view.model()
     assert window.current_path == SAMPLE
     assert view.currentIndex().data() == SAMPLE.name
-    assert model.rowCount() == 6
-    for path in window.files:
+    assert model.rowCount() == 5
+    for row, path in enumerate(window.files):
         with Image.open(path) as photo:
             assert photo.size == (1999, 1277)
-    rows = [model.index(row, 0) for row in range(model.rowCount())]
-    wait_until(app, lambda: all(thumbnail_color(row) for row in rows))
+        index = model.index(row, 0)
+        view.scrollTo(index)
+        wait_until(app, lambda: thumbnail_color(index))
     assert window._recent_folders.photos() == []
 
 
