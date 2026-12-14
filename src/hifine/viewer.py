@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QMenu, QMessageBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from .appearance import colors, text_size, viewer_style
+from .appearance import colors, set_theme, text_size, viewer_style
 from .canvas import ImageCanvas
 from .controls import ElidedLabel, InfoPanel, Toast, ToolButton, WrappedText, divider, glyph
 from .favorites import FavoriteStore
@@ -292,11 +292,14 @@ class MainWindow(QMainWindow):
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.FontChange) and self.centralWidget():
-            self.centralWidget().setStyleSheet(viewer_style())
-            for button in self.findChildren(ToolButton):
-                button.set_glyph(button.glyph_name)
-            self._update_state_icon()
-            self._arrange_view()
+            self._refresh_style()
+
+    def _refresh_style(self):
+        self.centralWidget().setStyleSheet(viewer_style())
+        for button in self.findChildren(ToolButton):
+            button.set_glyph(button.glyph_name)
+        self._update_state_icon()
+        self._arrange_view()
 
     def _setup_shortcuts(self):
         def bind(sequences, callback, scopes=(), *, repeat=False):
@@ -386,6 +389,10 @@ class MainWindow(QMainWindow):
     def _apply_settings(self, settings):
         previous = self._settings
         self._settings = settings
+        if previous is None or previous.theme != settings.theme:
+            set_theme(settings.theme)
+            if previous is not None:
+                self._refresh_style()
         self._reads.set_cache_limits(max_entries=settings.cache_max_entries,
                                      max_bytes=settings.cache_max_mib * 1024**2)
         if previous is None or settings.mirrorchyan_cdk == previous.mirrorchyan_cdk:

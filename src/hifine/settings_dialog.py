@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QSpinBox, QVBoxLayout,
+    QLineEdit, QRadioButton, QSpinBox, QVBoxLayout,
 )
 
 from .appearance import ViewerDialog, colors, text_size
@@ -24,6 +24,16 @@ class SettingsDialog(ViewerDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(16)
+        appearance = QGroupBox("外观")
+        choices = QHBoxLayout(appearance)
+        choices.setContentsMargins(16, 12, 16, 12)
+        self.themes = {}
+        for key, title in (("system", "跟随系统"), ("light", "浅色"), ("dark", "深色")):
+            button = QRadioButton(title)
+            choices.addWidget(button)
+            button.setChecked(settings.theme == key)
+            self.themes[key] = button
+        layout.addWidget(appearance)
         view_group = QGroupBox("图片浏览")
         view_layout = QVBoxLayout(view_group)
         view_layout.setContentsMargins(16, 14, 16, 14)
@@ -114,5 +124,6 @@ class SettingsDialog(ViewerDialog):
 
     def settings(self) -> AppSettings:
         return replace(self._settings, cache_max_entries=self.cache_max_entries.value(),
+                       theme=next(key for key, button in self.themes.items() if button.isChecked()),
                        cache_max_mib=self.cache_max_mib.value(), mirrorchyan_cdk=self.mirrorchyan_cdk.text().strip(),
                        keep_zoom_position=self.keep_zoom_position.isChecked())

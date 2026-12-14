@@ -14,8 +14,9 @@ def test_settings_round_trip(tmp_path):
     assert AppSettings.load(store) == AppSettings(8, 256)
 
     store.setValue("appearance/theme", "dark")
+    assert AppSettings.load(store).theme == "dark"
     chosen = AppSettings(cache_max_entries=12, cache_max_mib=768, mirrorchyan_cdk="example-cdk",
-                         keep_zoom_position=True)
+                         keep_zoom_position=True, theme="dark")
     chosen.save(store)
 
     reopened = ini(path)

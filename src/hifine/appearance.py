@@ -34,9 +34,18 @@ DARK = Colors(
 )
 
 
+def set_theme(name):
+    app = QApplication.instance()
+    app.setProperty("viewerTheme", name)
+    scheme = {"light": Qt.ColorScheme.Light, "dark": Qt.ColorScheme.Dark, "system": Qt.ColorScheme.Unknown}
+    app.styleHints().setColorScheme(scheme[name])
+
+
 def colors():
     palette = QApplication.palette()
-    theme = DARK if palette.window().color().lightness() < 128 else LIGHT
+    name = QApplication.instance().property("viewerTheme")
+    dark = name == "dark" or (name != "light" and palette.window().color().lightness() < 128)
+    theme = DARK if dark else LIGHT
     hints = QApplication.styleHints()
     if hints.accessibility().contrastPreference() == Qt.ContrastPreference.HighContrast:
         return replace(theme, secondary=theme.text, line=theme.secondary, muted=theme.secondary)
@@ -112,12 +121,16 @@ class ViewerDialog(QDialog):
         size = text_size()
         self.setStyleSheet(f"""
             QDialog, QScrollArea, QWidget#shortcutGroups {{ background: {c.surface}; }}
-            QLabel, QCheckBox, QGroupBox, QSpinBox, QLineEdit, QPushButton {{
+            QLabel, QCheckBox, QRadioButton, QGroupBox, QSpinBox, QLineEdit, QPushButton {{
                 color: {c.text}; font-size: {size}px; }}
             QGroupBox {{ font-weight: 600; font-size: {size + 1}px; background: {c.raised};
                 border: 1px solid {c.line}; border-radius: 12px; margin-top: {size + 14}px; }}
             QGroupBox::title {{ subcontrol-origin: margin; left: 4px; }}
             QLabel#description {{ color: {c.secondary}; }}
+            QRadioButton::indicator {{ width: 10px; height: 10px; border-radius: 9px;
+                border: 4px solid {c.muted}; background: {c.raised}; }}
+            QRadioButton::indicator:checked {{ border-color: {c.accent}; background: {c.accent}; }}
+            QRadioButton:checked {{ color: {c.accent}; font-weight: 600; }}
             QLabel#shortcutKeys {{ background: {c.surface}; font-size: {size - 1}px;
                 border: 1px solid {c.line}; border-radius: 5px; padding: 2px 6px; }}
             QSpinBox, QLineEdit {{ background: {c.surface}; border: 1px solid {c.line};

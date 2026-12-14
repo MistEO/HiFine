@@ -319,6 +319,22 @@ def test_info_panel_restores_wide_layout_choice(app, window):
         window.info_button.click()
 
 
+def test_theme_save_cancel_and_restore_system(app, window, settings_store):
+    def choose(name, save):
+        dialog = app.activeModalWidget()
+        dialog.themes[name].click()
+        dialog.accept() if save else dialog.reject()
+
+    for name, save, expected in (("dark", True, "dark"), ("light", False, "dark"),
+                                 ("light", True, "light"), ("system", True, "system")):
+        QTimer.singleShot(0, lambda: choose(name, save))
+        window.show_settings()
+        app.processEvents()
+        assert AppSettings.load(settings_store).theme == expected
+        dark = expected == "dark" or (expected == "system" and app.palette().window().color().lightness() < 128)
+        assert window.filename.palette().windowText().color().name() == (DARK if dark else LIGHT).text
+
+
 def test_open_windows_follow_palette_change(app, window):
     initial = app.palette()
     dialog = SettingsDialog(AppSettings(), window)
