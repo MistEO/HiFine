@@ -263,15 +263,18 @@ def test_rename_starred_thumbnail_while_viewing_another_photo(app, window, tmp_p
     assert other not in {Path(p) for p in window._menu_watch.files()}
 
 
-def test_open_sample_shows_three_bundled_thumbnails(app, window):
+def test_open_sample_shows_bundled_landscapes(app, window):
     window.open_sample()
     finish_read(app, window)
     view = window.thumbnail_list
     model = view.model()
     assert window.current_path == SAMPLE
     assert view.currentIndex().data() == SAMPLE.name
-    assert model.rowCount() == 3
-    rows = [model.index(row, 0) for row in range(3)]
+    assert model.rowCount() == 6
+    for path in window.files:
+        with Image.open(path) as photo:
+            assert photo.size == (1999, 1277)
+    rows = [model.index(row, 0) for row in range(model.rowCount())]
     wait_until(app, lambda: all(thumbnail_color(row) for row in rows))
     assert window._recent_folders.photos() == []
 
