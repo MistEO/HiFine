@@ -6,9 +6,10 @@ from PySide6.QtCore import (
     QAbstractListModel, QItemSelection, QItemSelectionModel, QModelIndex, QObject, QPoint, QRect,
     QRunnable, QSignalBlocker, QSize, Qt, QThreadPool, Signal, Slot,
 )
-from PySide6.QtGui import QColor, QContextMenuEvent, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QContextMenuEvent, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QListView, QStyle, QStyledItemDelegate
 
+from .appearance import colors
 from .controls import glyph
 from .image_cache import image_version
 from .imaging import make_thumbnail
@@ -72,41 +73,52 @@ class _ThumbnailModel(QAbstractListModel):
 class _ThumbnailDelegate(QStyledItemDelegate):
     def __init__(self, parent):
         super().__init__(parent)
-        self._placeholder = glyph("image", "#726f6b")
-        self._star = glyph("star-filled", "#efb775")
+        self._colors = None
 
     def sizeHint(self, option, index):
-        return QSize(1, 110)
+        return QSize(1, 106 + option.fontMetrics.height())
 
     def paint(self, painter, option, index):
+        c = colors()
+        if c != self._colors:
+            self._colors = c
+            self._placeholder = glyph("image", c.secondary)
+            self._star = glyph("star-filled", c.star)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        card = option.rect.adjusted(5, 3, -5, -3)
+        card = option.rect.adjusted(6, 3, -6, -3)
         painter.setPen(Qt.PenStyle.NoPen)
-        if selected or hovered:
-            painter.setBrush(QColor("#43372d" if selected else "#2e2e30"))
-            painter.drawRoundedRect(card, 5, 5)
-
-        frame = card.adjusted(5, 5, -5, -23)
-        painter.setBrush(QColor("#191a1c"))
-        painter.setPen(QPen(QColor("#f0b47b" if selected else "#434346"), 2 if selected else 1))
-        painter.drawRoundedRect(frame, 3, 3)
-
+        if hovered:
+            painter.setBrush(QColor(c.hover))
+            painter.drawRoundedRect(card, 10, 10)
+        frame = card.adjusted(9, 8, -9, -option.fontMetrics.height() - 14)
         image = index.data(Qt.ItemDataRole.DecorationRole)
         if image is not None and not image.isNull():
-            size = image.size().scaled(frame.size() - QSize(4, 4), Qt.AspectRatioMode.KeepAspectRatio)
+            size = image.size().scaled(frame.size(), Qt.AspectRatioMode.KeepAspectRatio)
             target = QRect(QPoint(), size)
             target.moveCenter(frame.center())
+            clip = QPainterPath()
+            clip.addRoundedRect(target, 5, 5)
+            painter.save()
+            painter.setClipPath(clip)
             painter.drawImage(target, image)
+            painter.restore()
         else:
+            target = frame
+            painter.setBrush(QColor(c.canvas))
+            painter.drawRoundedRect(frame, 5, 5)
             icon = QRect(0, 0, 23, 23)
             icon.moveCenter(frame.center())
             self._placeholder.paint(painter, icon)
 
-        label = QRect(frame.left(), frame.bottom() + 2, frame.width(), 20)
+        if selected:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(c.accent), 2))
+            painter.drawRoundedRect(target.adjusted(-3, -3, 3, 3), 8, 8)
+        label = QRect(card.left(), target.bottom() + 9, card.width(), option.fontMetrics.height())
         starred = index.data(_FAVORITE_ROLE)
         star_space = 18 if starred else 0
         text = option.fontMetrics.elidedText(index.data(), Qt.TextElideMode.ElideMiddle,
@@ -115,10 +127,10 @@ class _ThumbnailDelegate(QStyledItemDelegate):
         if starred:
             width = option.fontMetrics.horizontalAdvance(text) + star_space
             left = label.left() + max(0, (label.width() - width) // 2)
-            self._star.paint(painter, QRect(left, label.top() + 3, 14, 14))
+            self._star.paint(painter, QRect(left, label.center().y() - 7, 14, 14))
             label.setLeft(left + star_space)
             alignment = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
-        painter.setPen(QColor("#ffdbb6" if selected else "#c5c2bd"))
+        painter.setPen(QColor(c.accent if selected else c.text))
         painter.drawText(label, alignment, text)
         painter.restore()
 
@@ -167,8 +179,6 @@ class ThumbnailList(QListView):
         super().__init__(parent)
         self.setObjectName("thumbnailList")
         self.setAccessibleName("图片缩略图")
-        self.setStyleSheet("QListView#thumbnailList { background: #232426; border: 1px solid transparent; }"
-                           "QListView#thumbnailList:focus { border-color: #74604e; }")
         self.setUniformItemSizes(True)
         self.setMouseTracking(True)
         self.setSelectionMode(QListView.SelectionMode.ExtendedSelection)

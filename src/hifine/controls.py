@@ -2,24 +2,32 @@
 
 from math import ceil
 
+from PIL import Image
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF, QTextOption
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QTextOption
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QSizePolicy,
     QTextEdit, QToolButton, QVBoxLayout, QWidget,
 )
 
+from .appearance import colors, text_size
 
-def glyph(name, color="#cfccc6"):
+
+def glyph(name, color=None, *, checkable=False):
     """Render the toolbar's 24-unit line icons at a high-DPI resolution."""
+    c = colors()
     icon = QIcon()
-    for mode, ink in ((QIcon.Mode.Normal, color), (QIcon.Mode.Disabled, "#635f5a")):
+    variants = [(QIcon.Mode.Normal, QIcon.State.Off, color or c.text),
+                (QIcon.Mode.Disabled, QIcon.State.Off, c.muted)]
+    if checkable:
+        variants.append((QIcon.Mode.Normal, QIcon.State.On, c.star if name == "star" else c.accent))
+    for mode, state, ink in variants:
         pix = QPixmap(72, 72)
         pix.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.scale(3, 3)
-        pen = QPen(QColor(ink), 1.65, Qt.PenStyle.SolidLine,
+        pen = QPen(QColor(ink), 1.8, Qt.PenStyle.SolidLine,
                    Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
         painter.setPen(pen)
 
@@ -28,14 +36,13 @@ def glyph(name, color="#cfccc6"):
 
         if name == "copy":
             painter.drawRoundedRect(QRectF(8, 8, 13, 13), 2, 2)
-            line((8, 16), (3, 16), (3, 3), (16, 3), (16, 8))
+            line((5, 16), (4, 16), (3, 15), (3, 5), (5, 3), (15, 3), (16, 4), (16, 5))
         elif name == "close":
             line((5, 5), (19, 19))
             line((5, 19), (19, 5))
         elif name == "reveal":
-            line((11, 6), (9, 4), (3, 4), (3, 20), (20, 20), (20, 14))
-            line((11, 13), (20, 4))
-            line((14, 4), (20, 4), (20, 10))
+            line((2, 9), (2, 6), (4, 4), (9, 4), (11, 6.5), (20, 6.5),
+                 (22, 8.5), (22, 18), (20, 20), (4, 20), (2, 18), (2, 9), (21, 9))
         elif name == "history":
             painter.drawArc(QRectF(3, 3, 18, 18), 160 * 16, -310 * 16)
             line((3, 4), (3, 9), (8, 9))
@@ -46,24 +53,33 @@ def glyph(name, color="#cfccc6"):
                 for x in (6, 10, 14, 18):
                     painter.drawPoint(QPointF(x, y))
             line((8, 15), (16, 15))
-        elif name == "panel":
-            painter.drawRoundedRect(QRectF(3, 4, 18, 16), 2, 2)
-            line((15, 5), (15, 19))
+        elif name == "sidebar":
+            painter.drawRoundedRect(QRectF(2, 4, 20, 16), 3, 3)
+            line((9, 5), (9, 19))
+            for y in (8, 12, 16):
+                line((5, y), (6, y))
+        elif name == "info":
+            painter.drawEllipse(QPointF(12, 12), 9.5, 9.5)
+            line((11, 11), (12, 11), (12, 16))
+            line((10.5, 16), (13.5, 16))
+            painter.setBrush(QColor(ink))
+            painter.drawEllipse(QPointF(12, 7.5), 0.45, 0.45)
         elif name in ("star", "star-filled"):
-            if name == "star-filled":
+            if name == "star-filled" or state == QIcon.State.On:
                 painter.setBrush(QColor(ink))
             painter.drawPolygon(QPolygonF([QPointF(x, y) for x, y in (
                 (12, 2.5), (15, 8.7), (22, 9.7), (17, 14.6), (18.2, 21.5),
                 (12, 18.2), (5.8, 21.5), (7, 14.6), (2, 9.7), (9, 8.7),
             )]))
         elif name == "filter":
-            for y, left, right in ((6, 3, 21), (12, 6.5, 17.5), (18, 10, 14)):
+            painter.drawEllipse(QPointF(12, 12), 9.5, 9.5)
+            for y, left, right in ((8.5, 7, 17), (12, 8.5, 15.5), (15.5, 10, 14)):
                 line((left, y), (right, y))
         elif name == "fullscreen":
-            line((9, 4), (4, 4), (4, 9))
-            line((15, 4), (20, 4), (20, 9))
-            line((4, 15), (4, 20), (9, 20))
-            line((20, 15), (20, 20), (15, 20))
+            line((13, 4), (20, 4), (20, 11))
+            line((4, 13), (4, 20), (11, 20))
+            line((14, 10), (20, 4))
+            line((4, 20), (10, 14))
         elif name == "settings":
             for y, knob in ((6, 9), (12, 16), (18, 9)):
                 line((3, y), (knob - 2, y))
@@ -94,7 +110,7 @@ def glyph(name, color="#cfccc6"):
             line((4, 17), (9, 13), (12, 15), (16, 10), (20, 15))
         painter.end()
         pix.setDevicePixelRatio(3)
-        icon.addPixmap(pix, mode)
+        icon.addPixmap(pix, mode, state)
     return icon
 
 
@@ -107,17 +123,21 @@ class ToolButton(QToolButton):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setCheckable(checkable)
-        self.setFixedHeight(34)
-        self.setMinimumWidth(34)
-        if name:
-            self.setIcon(glyph(name))
-            self.setIconSize(QSize(18, 18))
+        self.setMinimumSize(34, 34)
+        self.set_glyph(name)
         if text:
             self.setText(text)
             self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if name
                                     else Qt.ToolButtonStyle.ToolButtonTextOnly)
         if callback is not None:
             self.clicked.connect(callback)
+
+    def set_glyph(self, name):
+        self.glyph_name = name
+        if name:
+            self.setIcon(glyph(name, checkable=self.isCheckable()))
+            edge = max(20, text_size())
+            self.setIconSize(QSize(edge, edge))
 
     def describe(self, title, keys=None):
         if keys is not None:
@@ -219,8 +239,7 @@ class Toast(QFrame):
         header.addWidget(logo)
         header.addWidget(QLabel("HiFine"), 1)
         close = ToolButton("close", "关闭通知", self.hide)
-        close.setFixedSize(26, 26)
-        close.setIconSize(QSize(16, 16))
+        close.setFixedSize(32, 32)
         close.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         header.addWidget(close)
         layout.addLayout(header)
@@ -266,6 +285,52 @@ def format_bytes(size):
         size /= 1024
 
 
+class Histogram(QWidget):
+    """A small RGB preview sampled from the decoded frame, independent of zoom."""
+
+    def __init__(self, image):
+        super().__init__()
+        self.setFixedHeight(80)
+        self.setAccessibleName("RGB 直方图")
+        self.setToolTip("RGB 直方图（采样）\n从左到右显示各颜色通道从暗到亮的像素分布。")
+        # Bound the work even for camera originals. Ignore fully transparent pixels.
+        size = image.size().boundedTo(QSize(256, 256))
+        sample = image.scaled(size).convertToFormat(QImage.Format.Format_RGBA8888)
+        pixels = Image.frombytes("RGBA", size.toTuple(), sample.constBits())
+        counts = pixels.histogram(mask=pixels.getchannel("A"))
+        self.channels = [counts[i:i + 256] for i in (0, 256, 512)]
+        self.peak = max(map(max, self.channels))
+        if self.peak:
+            peaks = [f"{name} {values.index(max(values))}" for name, values in zip("红绿蓝", self.channels)]
+            self.setAccessibleDescription("采样中最常见的通道值为" + "，".join(peaks))
+
+    def paintEvent(self, event):
+        c = colors()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QPainterPath()
+        box.addRoundedRect(self.rect(), 9, 9)
+        painter.setClipPath(box)
+        painter.fillPath(box, QColor(c.raised))
+        painter.setPen(QPen(QColor(c.line), 1, Qt.PenStyle.DotLine))
+        for i in range(1, 4):
+            x = self.width() * i // 4
+            painter.drawLine(x, 0, x, self.height())
+        if not self.peak:
+            return
+        height = self.height()
+        for values, color in zip(self.channels, ("#f05258", "#16b878", "#3988fa")):
+            path = QPainterPath(QPointF(5, height))
+            for i, count in enumerate(values):
+                path.lineTo(5 + i * (self.width() - 10) / 255, height - count * (height - 6) / self.peak)
+            path.lineTo(self.width() - 5, height)
+            ink = QColor(color)
+            ink.setAlphaF(0.32)
+            painter.fillPath(path, ink)
+            painter.setPen(QPen(QColor(color), 1))
+            painter.drawPath(path)
+
+
 class InfoPanel(QFrame):
     def __init__(self):
         super().__init__()
@@ -274,7 +339,7 @@ class InfoPanel(QFrame):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         header = QHBoxLayout()
-        header.setContentsMargins(20, 20, 20, 17)
+        header.setContentsMargins(18, 18, 18, 14)
         title = QLabel("照片信息")
         title.setObjectName("panelTitle")
         header.addWidget(title)
@@ -284,19 +349,19 @@ class InfoPanel(QFrame):
         hint.setToolTip("显示或隐藏照片信息")
         header.addWidget(hint)
         outer.addLayout(header)
-        outer.addWidget(divider())
         self.scroll = QScrollArea()
+        self.scroll.setAccessibleName("照片信息")
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         outer.addWidget(self.scroll, 1)
         self.set_details(None, {})
 
-    def set_details(self, path, data):
+    def set_details(self, path, data, image=None):
         content = QWidget()
         content.setObjectName("infoContent")
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setContentsMargins(18, 2, 18, 18)
         layout.setSpacing(0)
 
         def section(title, rows):
@@ -304,16 +369,16 @@ class InfoPanel(QFrame):
             if not rows:
                 return
             if layout.count():
-                layout.addSpacing(20)
+                layout.addSpacing(16)
                 layout.addWidget(divider())
-                layout.addSpacing(20)
+                layout.addSpacing(16)
             label = QLabel(title)
             label.setObjectName("sectionTitle")
             layout.addWidget(label)
-            layout.addSpacing(14)
+            layout.addSpacing(10)
             grid = QGridLayout()
-            grid.setHorizontalSpacing(16)
-            grid.setVerticalSpacing(12)
+            grid.setHorizontalSpacing(12)
+            grid.setVerticalSpacing(10)
             grid.setColumnStretch(1, 1)
             for i, (name, value) in enumerate(rows):
                 key = QLabel(name)
@@ -321,6 +386,7 @@ class InfoPanel(QFrame):
                 key.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
                 val = WrappedText(Qt.AlignmentFlag.AlignRight, selectable=True)
                 val.setObjectName("metaValue")
+                val.setAccessibleName(name)
                 val.setPlainText(str(value))
                 val.setToolTip(str(value))
                 grid.addWidget(key, i, 0)
@@ -330,10 +396,21 @@ class InfoPanel(QFrame):
         if path is None:
             message = QLabel("打开图片后可查看详细信息")
             message.setObjectName("metaKey")
+            message.setWordWrap(True)
             layout.addWidget(message)
         else:
             width, height = data.get("width"), data.get("height")
             size = data.get("file_size")
+            section("拍摄信息", [
+                ("相机", data.get("camera_model")),
+                ("镜头", data.get("lens")),
+                ("焦距", data.get("focal_length")),
+                ("光圈", data.get("aperture")),
+                ("快门", data.get("exposure")),
+                ("ISO", data.get("iso")),
+                ("拍摄时间", data.get("taken_at")),
+                ("摄影者", data.get("artist")),
+            ])
             section("图像", [
                 ("格式", data.get("format")),
                 ("尺寸", f"{width:,} × {height:,}" if width and height else None),
@@ -346,15 +423,8 @@ class InfoPanel(QFrame):
                 ("大小", format_bytes(size) if size is not None else None),
                 ("修改时间", data.get("modified")),
             ])
-            section("拍摄信息", [
-                ("摄影者", data.get("artist")),
-                ("拍摄时间", data.get("taken_at")),
-                ("相机", data.get("camera_model")),
-                ("镜头", data.get("lens")),
-                ("焦距", data.get("focal_length")),
-                ("光圈", data.get("aperture")),
-                ("快门", data.get("exposure")),
-                ("ISO", data.get("iso")),
-            ])
+            if image is not None and not data.get("animated"):
+                layout.insertWidget(0, Histogram(image))
+                layout.insertSpacing(1, 18)
         layout.addStretch()
         self.scroll.setWidget(content)

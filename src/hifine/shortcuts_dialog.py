@@ -2,22 +2,18 @@
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFrame, QGridLayout, QGroupBox, QLabel, QScrollArea,
+    QDialogButtonBox, QFrame, QGridLayout, QGroupBox, QLabel, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
-from .settings_dialog import STYLE as DIALOG_STYLE
+from .appearance import ViewerDialog, text_size
 
 
-class ShortcutsDialog(QDialog):
+class ShortcutsDialog(ViewerDialog):
     def __init__(self, groups, parent=None):
         super().__init__(parent)
         self.setWindowTitle("快捷键")
-        self.setStyleSheet(DIALOG_STYLE + """
-            QScrollArea, QWidget#shortcutGroups { background: #232426; }
-            QLabel#shortcutKeys { background: #303133; color: #edcfaf; font-size: 12px;
-                border: 1px solid #514b45; border-radius: 4px; padding: 1px 6px; }
-        """)
+        self._apply_style()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(12)
@@ -40,7 +36,7 @@ class ShortcutsDialog(QDialog):
         for title, rows in groups:
             card = QGroupBox(title)
             table = QGridLayout(card)
-            table.setContentsMargins(14, 20, 14, 12)
+            table.setContentsMargins(16, 14, 16, 14)
             table.setVerticalSpacing(7)
             table.setHorizontalSpacing(10)
             table.setColumnStretch(0, 1)
@@ -69,12 +65,12 @@ class ShortcutsDialog(QDialog):
         layout.addWidget(buttons)
 
         screen = self.screen().availableGeometry()
-        self.resize(min(740, screen.width() - 40), min(590, screen.height() - 80))
+        self.resize(min(max(740, text_size() * 52), screen.width() - 40), min(710, screen.height() - 80))
         scroll.setFocus()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._arrange_groups(2 if event.size().width() >= 660 else 1)
+        self._arrange_groups(2 if event.size().width() >= max(660, 48 * text_size()) else 1)
 
     def _arrange_groups(self, columns):
         if self._columns == columns:

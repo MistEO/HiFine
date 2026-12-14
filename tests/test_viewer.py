@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from PIL import Image
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QSettings, Qt, QTimer
-from PySide6.QtGui import QContextMenuEvent, QImage, QKeySequence, QMovie, QWheelEvent
+from PySide6.QtGui import QColor, QContextMenuEvent, QImage, QKeySequence, QMovie, QPalette, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QDialogButtonBox, QFileDialog, QLabel, QLineEdit, QMessageBox, QTextEdit,
@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
 
 from hifine import file_menu, reader
 from hifine.app import SAMPLE
+from hifine.appearance import DARK, LIGHT
+from hifine.controls import Histogram
 from hifine.favorites import FavoriteStore
 from hifine.file_clipboard import read_file_clipboard, write_file_clipboard
 from hifine.recent_folders import RecentFolders
@@ -272,6 +274,105 @@ def test_open_sample_shows_three_bundled_thumbnails(app, window):
     rows = [model.index(row, 0) for row in range(3)]
     wait_until(app, lambda: all(thumbnail_color(row) for row in rows))
     assert window._recent_folders.photos() == []
+
+
+def test_sidebar_toggle_keeps_selection_and_follows_navigation(app, window, tmp_path):
+    photos = [tmp_path / f"{i}.png" for i in range(9)]
+    for photo in photos:
+        Image.new("RGB", (20, 10)).save(photo)
+    window.resize(600, 380)
+    window.open_file(photos[0])
+    finish_read(app, window)
+    view = window.thumbnail_list
+    view.selectAll()
+    shortcut = QKeySequence("Ctrl+B")
+    QTest.keySequence(view, shortcut)
+    app.processEvents()
+    assert not view.isVisible() and not window.sidebar_button.isChecked()
+    assert window.canvas.hasFocus() and window.canvas.width() == window.width()
+    assert view.selected_paths() == photos
+    QTest.mouseClick(window.sidebar_button, Qt.MouseButton.LeftButton)
+    assert view.hasFocus() and view.selected_paths() == photos
+    QTest.keySequence(view, shortcut)
+    window.open_file(photos[-2])
+    finish_read(app, window)
+    assert window.canvas.hasFocus()
+    QTest.keyClick(window.canvas, Qt.Key.Key_D)
+    finish_read(app, window)
+    QTest.keySequence(window.canvas, shortcut)
+    app.processEvents()
+    assert view.hasFocus() and view.selected_paths() == [photos[-1]]
+    assert view.viewport().rect().contains(view.visualRect(view.currentIndex()).center())
+
+
+def test_info_panel_restores_wide_layout_choice(app, window):
+    window.resize(1100, 700)
+    for visible in (True, False):
+        window.resize(600, 380)
+        app.processEvents()
+        assert not window.info_panel.isVisible() and not window.info_button.isChecked()
+        window.info_button.click()
+        window.resize(640, 460)
+        assert window.info_panel.isVisible() and window.info_button.isChecked()
+        window.resize(1100, 700)
+        assert window.info_panel.isVisible() == window.info_button.isChecked() == visible
+        window.info_button.click()
+
+
+def test_open_windows_follow_palette_change(app, window):
+    initial = app.palette()
+    dialog = SettingsDialog(AppSettings(), window)
+    dialog.show()
+    try:
+        for theme in (DARK, LIGHT):
+            palette = QPalette(initial)
+            palette.setColor(QPalette.ColorRole.Window, QColor(theme.surface))
+            app.setPalette(palette)
+            app.processEvents()
+            assert window.filename.palette().windowText().color().name() == theme.text
+            assert dialog.palette().window().color().name() == theme.surface
+            assert theme.accent in dialog.cdk_label.text()
+    finally:
+        dialog.close()
+        app.setPalette(initial)
+
+
+def test_large_text_leaves_room_for_selection_count(app, window):
+    original = app.font()
+    large = app.font()
+    large.setPixelSize(24)
+    try:
+        window.resize(600, 380)
+        app.setFont(large)
+        window.open_sample()
+        finish_read(app, window)
+        window.thumbnail_list.selectAll()
+        app.processEvents()
+        assert window.favorite_filter.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+        assert window.favorite_filter.accessibleName() == "只看星标"
+        assert window.selection_label.width() >= window.selection_label.sizeHint().width()
+        assert window.selection_label.font().pixelSize() == 24
+        window.resize(1100, 700)
+        assert window.favorite_filter.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+    finally:
+        app.setFont(original)
+
+
+def test_histogram_uses_current_picture_and_ignores_transparent_pixels(app, window, tmp_path):
+    first = tmp_path / "1.png"
+    image = Image.new("RGBA", (2, 1), (255, 255, 255, 0))
+    image.putpixel((0, 0), (30, 90, 170, 255))
+    image.save(first)
+    Image.new("RGB", (1024, 512), "red").save(tmp_path / "2.png")
+    window.open_file(first)
+    finish_read(app, window)
+    chart = window.info_panel.findChild(Histogram)
+    assert [channel.index(1) for channel in chart.channels] == [30, 90, 170]
+    assert all(sum(channel) == 1 for channel in chart.channels)
+    window.navigate(1)
+    finish_read(app, window)
+    red, green, blue = window.info_panel.findChild(Histogram).channels
+    assert red[255] == green[0] == blue[0] == 256 * 256
 
 
 def test_recent_folder_menu_resumes_last_photo_after_restart(app, window, settings_store, tmp_path):
@@ -587,7 +688,7 @@ def test_shortcut_help_preserves_thumbnail_selection_and_focus(app, window, tmp_
     wait_until(app, view.hasFocus)
     keys = QKeySequence.StandardKey
     for key in (keys.SelectAll, keys.Copy, keys.Cut, keys.Paste, keys.Delete,
-                keys.Open, "Tab", "F5", "F6", "Shift+F", "F11", "Ctrl+Shift+C"):
+                keys.Open, "Tab", "Ctrl+B", "F5", "F6", "Shift+F", "F11", "Ctrl+Shift+C"):
         native = QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
         assert any(native in label for label in labels)
     assert any("星标" in label for label in labels)
@@ -660,6 +761,9 @@ def test_thumbnail_shortcuts_preserve_copying_metadata(app, window, tmp_path):
     window.resize(600, 600)
     window.open_file(path)
     finish_read(app, window)
+    QTest.keyClick(window.thumbnail_list, Qt.Key.Key_Tab)
+    app.processEvents()
+    assert window.info_panel.isVisible()
     value = next(value for value in window.info_panel.findChildren(QTextEdit, "metaValue")
                  if value.toPlainText() == path.name)
     assert value.document().firstBlock().layout().lineCount() > 1
@@ -1389,6 +1493,7 @@ def test_animated_playback_keeps_zoom(app, window, tmp_path, extension):
     finish_read(app, window)
     assert window._movie.state() == QMovie.MovieState.Running
     assert window.play_button.isVisible()
+    assert window.info_panel.findChild(Histogram) is None
     window.canvas.set_zoom(6.0, QPointF(80, 60))
     offset = QPointF(window.canvas._offset)
     deadline = monotonic() + 3

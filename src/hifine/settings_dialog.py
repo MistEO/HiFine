@@ -5,49 +5,28 @@ from dataclasses import replace
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+    QCheckBox, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
     QLineEdit, QSpinBox, QVBoxLayout,
 )
 
+from .appearance import ViewerDialog, colors, text_size
 from .settings import MAX_SETTING_INT, AppSettings
 
 
-STYLE = """
-QDialog { background: #232426; }
-QLabel, QCheckBox, QGroupBox, QSpinBox, QLineEdit, QPushButton { color: #eeeae4; font-size: 13px; }
-QGroupBox { font-weight: 600; border: 1px solid #454548; border-radius: 7px;
-    margin-top: 9px; }
-QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; color: #f1bc86; }
-QLabel#description { color: #b5b1ac; }
-QSpinBox, QLineEdit { background: #191a1c; border: 1px solid #635f5a; border-radius: 4px;
-    padding: 4px 6px; selection-background-color: #f0b47b; selection-color: #251c14; }
-QPushButton { background: #323335; border: 1px solid #535254; border-radius: 5px;
-    min-width: 52px; min-height: 24px; padding: 3px 12px; }
-QPushButton:hover { background: #404043; }
-QPushButton:pressed { background: #454443; }
-QPushButton#save { background: #f0b47b; border-color: #f1bd8b; color: #251c14;
-    font-weight: 600; }
-QPushButton#save:hover { background: #fac58f; }
-QPushButton#save:pressed { background: #dea16a; }
-QSpinBox:focus, QLineEdit:focus, QPushButton:focus { border-color: #f1bc86; }
-QPushButton#save:focus { border-color: #fff3e7; }
-"""
-
-
-class SettingsDialog(QDialog):
+class SettingsDialog(ViewerDialog):
     def __init__(self, settings: AppSettings, parent=None):
         super().__init__(parent)
         self._settings = settings
         self.setWindowTitle("设置")
-        self.setStyleSheet(STYLE)
-        self.setMinimumWidth(360)
+        self.setMinimumWidth(max(360, text_size() * 23))
+        self.resize(max(440, self.minimumWidth()), 1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(16)
         view_group = QGroupBox("图片浏览")
         view_layout = QVBoxLayout(view_group)
-        view_layout.setContentsMargins(16, 22, 16, 16)
+        view_layout.setContentsMargins(16, 14, 16, 14)
         self.keep_zoom_position = QCheckBox("翻图时保留缩放倍率和查看位置")
         self.keep_zoom_position.setChecked(settings.keep_zoom_position)
         view_layout.addWidget(self.keep_zoom_position)
@@ -73,6 +52,12 @@ class SettingsDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
+        self._apply_style()
+
+    def _apply_style(self):
+        super()._apply_style()
+        self.cdk_label.setText(f'<a style="color: {colors().accent}" '
+                               'href="https://mirrorchyan.com/zh?source=HiFine-settings">Mirror 酱</a> CDK')
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -81,7 +66,7 @@ class SettingsDialog(QDialog):
     def _cache_group(self):
         group = QGroupBox("图片缓存")
         form = QFormLayout(group)
-        form.setContentsMargins(16, 22, 16, 16)
+        form.setContentsMargins(16, 14, 16, 14)
         form.setVerticalSpacing(12)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
@@ -106,7 +91,7 @@ class SettingsDialog(QDialog):
     def _update_group(self):
         group = QGroupBox("软件更新")
         layout = QVBoxLayout(group)
-        layout.setContentsMargins(16, 22, 16, 16)
+        layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(12)
         description = QLabel("启动时检查更新。保存新的 CDK 后会立即验证并检查更新，发现新版会自动下载并打开安装包。")
         description.setObjectName("description")
@@ -118,12 +103,11 @@ class SettingsDialog(QDialog):
         self.mirrorchyan_cdk.setAccessibleName("Mirror 酱 CDK")
         self.mirrorchyan_cdk.setEchoMode(QLineEdit.EchoMode.Password)
         self.mirrorchyan_cdk.setText(self._settings.mirrorchyan_cdk)
-        label = QLabel('<a style="color: #f1bc86" href="https://mirrorchyan.com/zh?source=HiFine-settings">'
-                       'Mirror 酱</a> CDK')
-        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
-        label.setOpenExternalLinks(True)
-        label.setBuddy(self.mirrorchyan_cdk)
-        row.addWidget(label)
+        self.cdk_label = QLabel()
+        self.cdk_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.cdk_label.setOpenExternalLinks(True)
+        self.cdk_label.setBuddy(self.mirrorchyan_cdk)
+        row.addWidget(self.cdk_label)
         row.addWidget(self.mirrorchyan_cdk, 1)
         layout.addLayout(row)
         return group

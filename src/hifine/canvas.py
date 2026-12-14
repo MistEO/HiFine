@@ -4,6 +4,8 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QContextMenuEvent, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
+from .appearance import colors
+
 
 class ImageCanvas(QWidget):
     zoom_changed = Signal(float, bool)
@@ -40,7 +42,7 @@ class ImageCanvas(QWidget):
     def fit_zoom(self):
         if self._image.isNull():
             return 1.0
-        margin = min(32, self.width() * 0.045, self.height() * 0.05)
+        margin = min(18, self.width() * 0.035, self.height() * 0.04)
         dpr = self.devicePixelRatioF()
         return min(
             1.0,
@@ -130,7 +132,8 @@ class ImageCanvas(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(event.rect(), QColor("#18191b"))
+        c = colors()
+        painter.fillRect(event.rect(), QColor(c.canvas))
         if self._image.isNull():
             return
         target = self._image_rect()
@@ -151,7 +154,7 @@ class ImageCanvas(QWidget):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(target)
         if self.hasFocus() and self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange):
-            painter.setPen(QPen(QColor("#f1bc86"), 1))
+            painter.setPen(QPen(QColor(c.accent), 2))
             painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
 
     def wheelEvent(self, event):

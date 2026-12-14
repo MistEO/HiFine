@@ -6,14 +6,15 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import (
-    QDir, QFile, QFileSystemWatcher, QSize, QStandardPaths, Qt, QThreadPool, QTimer, QUrl, Signal, Slot,
+    QDir, QEvent, QFile, QFileSystemWatcher, QSize, QStandardPaths, Qt, QThreadPool, QTimer, QUrl, Signal, Slot,
 )
 from PySide6.QtGui import QColorSpace, QDesktopServices, QGuiApplication, QImage, QKeySequence, QMovie, QShortcut, QTransform
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
+    QApplication, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow,
     QMenu, QMessageBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
+from .appearance import colors, text_size, viewer_style
 from .canvas import ImageCanvas
 from .controls import ElidedLabel, InfoPanel, Toast, ToolButton, WrappedText, divider, glyph
 from .favorites import FavoriteStore
@@ -29,55 +30,6 @@ from .shortcuts_dialog import ShortcutsDialog
 from .thumbnails import ThumbnailList
 from .trash import TrashEntryChanged, move_to_trash, restore_from_trash
 from .updates import UpdateChecker
-
-
-BUTTON_STYLE = """
-QToolButton { background: transparent; color: #e5e1da; border: 1px solid transparent;
-    border-radius: 5px; padding: 3px 5px; }
-QToolButton:hover { background: #38383a; }
-QToolButton:checked { background: #43372d; border-color: #705339; color: #f5c695; }
-QToolButton:checked:hover { background: #504033; }
-QToolButton:pressed { background: #484749; }
-QToolButton:disabled { color: #837f7b; }
-QToolButton:focus { border-color: #f1bc86; }
-"""
-
-STYLE = BUTTON_STYLE + """
-QWidget { color: #eeeae4; font-size: 13px; }
-QFrame#header, QFrame#footer, QFrame#panel, QWidget#infoContent, QScrollArea {
-    background: #232426;
-}
-QFrame#toast { background: #2b2c2f; border: 1px solid #505155; border-radius: 12px; }
-QFrame#toast QLabel { color: #c7c7cc; font-size: 12px; }
-QTextEdit#toastMessage { background: transparent; color: #fafafa; font-size: 14px; }
-QToolButton#toastAction { background: #414246; border-color: #535459; }
-QToolButton#toastAction:hover { background: #505156; }
-QWidget#state { background: #18191b; }
-QFrame#divider { background: #38383a; border: none; }
-QLabel#brand { font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 24px;
-    font-weight: 700; letter-spacing: -1px; color: #faf8f4; }
-QLabel#location, QLabel#selection, QLabel#metaKey { color: #b1ada7; }
-QLabel#location, QLabel#selection, QLabel#position, QTextEdit#metaValue, QLabel#metaKey { font-size: 12px; }
-QLabel#panelTitle, QLabel#stateTitle { font-size: 17px; font-weight: 600; }
-QLabel#keyHint { padding: 1px 5px; font-size: 11px; color: #b1ada7;
-    border: 1px solid #504e4c; border-radius: 4px; }
-QLabel#sectionTitle { font-size: 12px; font-weight: 600; color: #f1bc86; }
-QTextEdit#metaValue { color: #dfddd8; background: transparent; }
-QLabel#filename { color: #f4f1ec; font-size: 14px; font-weight: 600; }
-QTextEdit#stateDescription { color: #a8a5a0; background: transparent; }
-QFrame#buttonGroup { background: #292a2c; border: 1px solid #454548; border-radius: 7px; }
-QToolButton#zoom { font-size: 12px; font-weight: 600; }
-QScrollBar:vertical { background: #232426; width: 6px; }
-QScrollBar::handle:vertical { background: #515052; min-height: 26px; border-radius: 3px; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
-QToolTip { background: #343436; color: #efeee9; border: 1px solid #595756; padding: 4px; }
-QMenu#recentFolders { background: #292a2c; border: 1px solid #514e4b; padding: 4px; }
-QMenu#recentFolders::item { padding: 5px 14px; border-radius: 3px; }
-QMenu#recentFolders::item:selected { background: #493c31; color: #f5c695; }
-QMenu#recentFolders::item:disabled { color: #a5a19b; }
-QMenu#recentFolders::separator { height: 1px; background: #454548; margin: 4px 8px; }
-"""
 
 
 def _open_movie(path, parent):
@@ -164,7 +116,7 @@ class MainWindow(QMainWindow):
     def _setup_view(self):
         root = QWidget()
         root.setObjectName("root")
-        root.setStyleSheet(STYLE)
+        root.setStyleSheet(viewer_style())
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -172,26 +124,22 @@ class MainWindow(QMainWindow):
 
         header = QFrame()
         header.setObjectName("header")
-        header.setFixedHeight(60)
+        header.setMinimumHeight(58)
         top = QHBoxLayout(header)
-        top.setContentsMargins(16, 0, 14, 0)
-        top.setSpacing(4)
-        logo = QLabel()
-        app_icon = QApplication.windowIcon()
-        if app_icon.isNull():
-            app_icon = glyph("image", "#f0b47b")
-        logo.setPixmap(app_icon.pixmap(QSize(30, 30), self.devicePixelRatioF()))
-        top.addWidget(logo)
-        brand = QLabel("HiFine")
-        brand.setObjectName("brand")
-        top.addWidget(brand)
-        top.addSpacing(8)
+        top.setContentsMargins(14, 7, 14, 7)
+        top.setSpacing(6)
+        self.sidebar_button = ToolButton("sidebar", "显示或隐藏缩略图", self._set_sidebar, checkable=True)
+        self.sidebar_button.setChecked(True)
+        self.sidebar_button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        top.addWidget(self.sidebar_button)
+        top.addSpacing(5)
         top.addWidget(divider(True))
+        top.addSpacing(2)
         self.copy_filename_button = ToolButton("copy", "复制文件名", self._copy_filename)
         self.copy_filename_button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         top.addWidget(self.copy_filename_button)
         identity = QVBoxLayout()
-        identity.setSpacing(0)
+        identity.setSpacing(1)
         identity.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         self.filename = ElidedLabel("filename")
         self.location = ElidedLabel("location")
@@ -199,11 +147,12 @@ class MainWindow(QMainWindow):
         identity.addWidget(self.location)
         top.addLayout(identity, 1)
         self.favorite_button = ToolButton("star", "切换当前照片星标", self._toggle_favorite, checkable=True)
-        self._favorite_icons = (self.favorite_button.icon(), glyph("star-filled", "#f0b47b"))
+        self.favorite_button.setObjectName("favorite")
         top.addWidget(self.favorite_button)
         self.reveal_button = ToolButton("reveal", "打开文件位置", self._reveal_current_file, text="文件位置")
         top.addWidget(self.reveal_button)
         self.recent_button = ToolButton("history", "打开最近文件夹", text="最近文件夹")
+        self.recent_button.setObjectName("recent")
         self.recent_button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         recent_menu = QMenu(self.recent_button)
         recent_menu.setObjectName("recentFolders")
@@ -216,7 +165,9 @@ class MainWindow(QMainWindow):
         top.addSpacing(4)
         top.addWidget(divider(True))
         top.addSpacing(4)
-        self.info_button = ToolButton("panel", "显示或隐藏照片信息", self._set_info, checkable=True)
+        self._compact = False
+        self._wide_info_visible = True
+        self.info_button = ToolButton("info", "显示或隐藏照片信息", self._set_info, checkable=True)
         self.info_button.setChecked(True)
         top.addWidget(self.info_button)
         self.full_button = ToolButton("fullscreen", "进入或退出全屏", self._toggle_fullscreen, checkable=True)
@@ -237,10 +188,10 @@ class MainWindow(QMainWindow):
         self.thumbnail_list.file_menu_requested.connect(self._show_file_menu)
         QApplication.instance().aboutToQuit.connect(self.thumbnail_list.shutdown)
         body.addWidget(self.thumbnail_list)
-        sidebar_divider = QFrame()
-        sidebar_divider.setObjectName("divider")
-        sidebar_divider.setFixedWidth(1)
-        body.addWidget(sidebar_divider)
+        self.sidebar_divider = QFrame()
+        self.sidebar_divider.setObjectName("divider")
+        self.sidebar_divider.setFixedWidth(1)
+        body.addWidget(self.sidebar_divider)
         self.stage = QStackedWidget()
         self.canvas = ImageCanvas()
         # Clicking the star works on the displayed photo, even with multiple thumbnails selected.
@@ -253,11 +204,13 @@ class MainWindow(QMainWindow):
         state_layout.setContentsMargins(20, 15, 20, 15)
         state_layout.setSpacing(10)
         state_layout.addStretch()
-        state_icon = QLabel()
-        state_icon.setPixmap(glyph("image", "#cb9463").pixmap(QSize(36, 36), self.devicePixelRatioF()))
-        state_layout.addWidget(state_icon, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.state_icon = QLabel()
+        self._update_state_icon()
+        state_layout.addWidget(self.state_icon, 0, Qt.AlignmentFlag.AlignHCenter)
         self.state_title = QLabel()
         self.state_title.setObjectName("stateTitle")
+        self.state_title.setWordWrap(True)
+        self.state_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.state_description = WrappedText(Qt.AlignmentFlag.AlignHCenter)
         self.state_description.setObjectName("stateDescription")
         self.state_description.setMaximumWidth(420)
@@ -275,57 +228,75 @@ class MainWindow(QMainWindow):
         self.panel_divider.setFixedWidth(1)
         body.addWidget(self.panel_divider)
         self.info_panel = InfoPanel()
-        self.info_panel.setFixedWidth(264)
         body.addWidget(self.info_panel)
         layout.addLayout(body, 1)
 
         layout.addWidget(divider())
         footer = QFrame()
         footer.setObjectName("footer")
-        footer.setFixedHeight(54)
-        bottom = QHBoxLayout(footer)
-        bottom.setContentsMargins(12, 0, 12, 0)
+        footer.setMinimumHeight(58)
+        bottom = QGridLayout(footer)
+        bottom.setContentsMargins(14, 8, 14, 8)
         bottom.setSpacing(10)
+        bottom.setColumnStretch(0, 1)
+        bottom.setColumnStretch(2, 1)
 
         def group(*widgets):
             frame = QFrame()
             frame.setObjectName("buttonGroup")
             row = QHBoxLayout(frame)
             row.setContentsMargins(3, 2, 3, 2)
-            row.setSpacing(2)
+            row.setSpacing(1)
             for widget in widgets:
                 row.addWidget(widget)
-            bottom.addWidget(frame, 0, Qt.AlignmentFlag.AlignVCenter)
+            return frame
 
+        filters = QHBoxLayout()
+        self.favorite_filter = ToolButton("filter", "只看星标", self._filter_favorites,
+                                          text="只看星标", checkable=True)
+        filters.addWidget(self.favorite_filter)
+        self.selection_label = QLabel()
+        self.selection_label.setObjectName("selection")
+        self.selection_label.setToolTip("右键选中的缩略图可批量操作")
+        filters.addWidget(self.selection_label, 1)
+        bottom.addLayout(filters, 0, 0)
+        self.thumbnail_list.selectionModel().selectionChanged.connect(self._update_position)
         self.prev_button = ToolButton("left", "上一张", lambda: self.navigate(-1))
         self.next_button = ToolButton("right", "下一张", lambda: self.navigate(1))
         self.position = QLabel()
         self.position.setObjectName("position")
         self.position.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.position.setMinimumWidth(40)
+        self.position.setMinimumWidth(58)
         self.play_button = ToolButton("pause", "播放或暂停动图", self._toggle_play)
         self.play_button.hide()
-        group(self.prev_button, self.position, self.next_button, self.play_button)
-        self.favorite_filter = ToolButton("filter", "只看星标", self._filter_favorites,
-                                          text="只看星标", checkable=True)
-        bottom.addWidget(self.favorite_filter)
-        self.selection_label = ElidedLabel("selection")
-        self.selection_label.setToolTip("右键选中的缩略图可批量操作")
-        bottom.addWidget(self.selection_label, 1)
-        self.thumbnail_list.selectionModel().selectionChanged.connect(self._update_position)
+        bottom.addWidget(group(self.prev_button, self.position, self.next_button, self.play_button),
+                         0, 1, Qt.AlignmentFlag.AlignCenter)
         self.minus_button = ToolButton("minus", "缩小", lambda: self.canvas.zoom_by(1 / 1.2))
         self.zoom_button = ToolButton(None, "原始大小", lambda: self.canvas.set_zoom(1.0), text="100%")
         self.zoom_button.setObjectName("zoom")
         self.zoom_button.setMinimumWidth(55)
         self.plus_button = ToolButton("plus", "放大", lambda: self.canvas.zoom_by(1.2))
         self.fit_button = ToolButton("fit", "适应窗口", self.canvas.fit, checkable=True)
-        group(self.minus_button, self.zoom_button, self.plus_button, divider(True), self.fit_button)
+        bottom.addWidget(group(self.minus_button, self.zoom_button, self.plus_button, divider(True), self.fit_button),
+                         0, 2, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(footer)
         self.undo_trash_button = ToolButton(None, "撤销上一次删除", self.undo_trash, text="撤销删除")
         self.undo_trash_button.setObjectName("toastAction")
-        self.toast = Toast(root, footer, app_icon, self.undo_trash_button)
+        self.toast = Toast(root, footer, QApplication.windowIcon(), self.undo_trash_button)
         self.canvas.zoom_changed.connect(self._set_zoom_label)
         self._set_zoom_label(self.canvas.zoom(), True)
+
+    def _update_state_icon(self):
+        self.state_icon.setPixmap(glyph("image", colors().secondary).pixmap(QSize(48, 48), self.devicePixelRatioF()))
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.FontChange) and self.centralWidget():
+            self.centralWidget().setStyleSheet(viewer_style())
+            for button in self.findChildren(ToolButton):
+                button.set_glyph(button.glyph_name)
+            self._update_state_icon()
+            self._arrange_view()
 
     def _setup_shortcuts(self):
         def bind(sequences, callback, scopes=(), *, repeat=False):
@@ -357,6 +328,7 @@ class MainWindow(QMainWindow):
         window_keys.append(("打开图片", open_keys))
         button(window_keys, self.recent_button, ("Ctrl+Shift+O",))
         window_keys.append(("刷新当前文件夹", bind(("F5",), self.refresh_folder)))
+        button(window_keys, self.sidebar_button, ("Ctrl+B",))
         button(window_keys, self.info_button, ("Tab",))
         button(window_keys, self.full_button, ("F11", keys.FullScreen))
         window_keys.append(("退出全屏", bind(("Escape",), self._leave_fullscreen)))
@@ -436,9 +408,23 @@ class MainWindow(QMainWindow):
         else:
             self._show_update_notice(f"请手动打开已下载的安装包：{QDir.toNativeSeparators(path)}")
 
+    def _set_sidebar(self, visible):
+        self.thumbnail_list.setVisible(visible)
+        self.sidebar_divider.setVisible(visible)
+        if visible:
+            self.thumbnail_list.scrollTo(self.thumbnail_list.currentIndex())
+        self._focus_browsing()
+
+    def _focus_browsing(self):
+        target = self.thumbnail_list if self.sidebar_button.isChecked() else self.canvas
+        target.setFocus()
+
     def _set_info(self, visible):
+        self.info_button.setChecked(visible)
         self.info_panel.setVisible(visible)
         self.panel_divider.setVisible(visible)
+        if not self._compact:
+            self._wide_info_visible = visible
 
     def _toggle_fullscreen(self):
         if self.isFullScreen():
@@ -484,7 +470,6 @@ class MainWindow(QMainWindow):
         button = self.favorite_button
         button.setEnabled(path is not None and path == self.current_path)
         button.setChecked(marked)
-        button.setIcon(self._favorite_icons[marked])
         button.describe("取消星标" if marked else "加星标")
 
     def _toggle_favorite(self, marked):
@@ -510,7 +495,7 @@ class MainWindow(QMainWindow):
             self._filter_origin = self.current_path
             self._load_favorites()
         self._apply_visible_files(self.current_path or self._filter_origin)
-        self.thumbnail_list.setFocus()
+        self._focus_browsing()
 
     def _set_zoom_enabled(self, enabled):
         for button in (self.zoom_button, self.fit_button, self.minus_button, self.plus_button):
@@ -892,7 +877,7 @@ class MainWindow(QMainWindow):
         self._favorites = set()
         self._load_favorites()
         self.thumbnail_list.set_files([])
-        self.thumbnail_list.setFocus()
+        self._focus_browsing()
         self.files = [path]
         self._index = 0
         self._direction = 1
@@ -952,7 +937,7 @@ class MainWindow(QMainWindow):
         self._update_navigation()
         self.thumbnail_list.sync_current(self._index, frame)
         details = frame.metadata if frame is not None else {}
-        self.info_panel.set_details(path, details)
+        self.info_panel.set_details(path, details, frame.image if frame is not None else None)
         if error:
             self.canvas.set_image(QImage(), keep_view=keep_view)
             self._show_state("无法打开这张图片", error)
@@ -1024,7 +1009,7 @@ class MainWindow(QMainWindow):
 
     def _movie_state_changed(self, state):
         playing = state == QMovie.MovieState.Running
-        self.play_button.setIcon(glyph("pause" if playing else "play"))
+        self.play_button.set_glyph("pause" if playing else "play")
         self.play_button.describe("暂停动图" if playing else "播放动图")
 
     def _toggle_play(self):
@@ -1040,6 +1025,7 @@ class MainWindow(QMainWindow):
         self.thumbnail_list.select_row(self._index)
         self.favorite_filter.setEnabled(bool(self._folder_files) or self.favorite_filter.isChecked())
         self._update_favorite_button()
+        self.filename.setVisible(self.current_path is not None)
         self.copy_filename_button.setEnabled(self.current_path is not None)
         self.reveal_button.setEnabled(self.current_path is not None)
         self.prev_button.setEnabled(self._index > 0)
@@ -1049,19 +1035,28 @@ class MainWindow(QMainWindow):
     def _update_position(self):
         self.position.setText(f"{self._index + 1} / {len(self.files)}" if self.files else "—")
         count = sum(span.height() for span in self.thumbnail_list.selectionModel().selection())
-        self.selection_label.set_full_text(f"已选 {count} 张" if count > 1 else "")
+        self.selection_label.setText(f"已选 {count} 张" if count > 1 else "")
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, "toast") and self.toast.isVisible():
             self.toast.reposition()
         if hasattr(self, "info_panel"):
-            folder_style = (Qt.ToolButtonStyle.ToolButtonTextBesideIcon if self.width() >= 840
-                            else Qt.ToolButtonStyle.ToolButtonIconOnly)
-            for button in (self.reveal_button, self.recent_button):
-                button.setToolButtonStyle(folder_style)
-            self.thumbnail_list.setFixedWidth(max(105, min(176, round(self.width() * 0.15))))
-            self.info_panel.setFixedWidth(max(205, min(278, round(self.width() * 0.235))))
+            self._arrange_view()
+
+    def _arrange_view(self):
+        size = text_size()
+        compact = self.width() < 720
+        if compact != self._compact:
+            self._compact = compact
+            self._set_info(not compact and self._wide_info_visible)
+        folder_width = max(840, 58 * size)
+        for button, threshold in ((self.reveal_button, folder_width), (self.recent_button, folder_width),
+                                  (self.favorite_filter, 36 * size)):
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if self.width() >= threshold
+                                      else Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.thumbnail_list.setFixedWidth(max(108, min(164, round(self.width() * 0.14))))
+        self.info_panel.setFixedWidth(max(224, min(276, round(self.width() * 0.23))))
 
     def dragEnterEvent(self, event):
         if any(url.isLocalFile() and Path(url.toLocalFile()).is_file()
