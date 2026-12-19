@@ -43,4 +43,4 @@ HiFine 的所有看图功能装好就能用，去 GitHub 下载和更新都免�
 
 图标的源文件是 [HiFine.svg](packaging/HiFine.svg)。在项目虚拟环境里运行 `python packaging/build_icons.py`，即可重新生成应用和安装包使用的 PNG、ICO 和 ICNS。macOS 版为 Dock 图标预留了更宽的透明边距，Windows 和 Linux 版也略微增加了留白。
 
-五张示例照片均由美国国家公园管理局的 Jim Peaco 拍摄，尺寸为 1999 × 1277。《大棱镜泉》已转为 HEIF，另外四张保留原始 JPEG。[照片出处与授权说明](src/hifine/assets/NOTICE.txt)
+五张黄石国家公园示例照片均来自美国国家公园管理局，尺寸为 1999 × 1277，每张超过 300 KB。《大棱镜泉》为 HEIF 格式，《拉马尔谷晨霜》《瀑布彩虹》《雪地野牛》和《鹈鹕谷》为 JPEG 格式。[照片出处与授权说明](src/hifine/assets/NOTICE.txt)

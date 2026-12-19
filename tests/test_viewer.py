@@ -263,7 +263,7 @@ def test_rename_starred_thumbnail_while_viewing_another_photo(app, window, tmp_p
     assert other not in {Path(p) for p in window._menu_watch.files()}
 
 
-def test_open_sample_shows_bundled_landscapes(app, window):
+def test_open_sample_shows_bundled_photos(app, window):
     window.resize(600, 380)
     window.open_sample()
     finish_read(app, window)
@@ -273,6 +273,7 @@ def test_open_sample_shows_bundled_landscapes(app, window):
     assert view.currentIndex().data() == SAMPLE.name
     assert model.rowCount() == 5
     for row, path in enumerate(window.files):
+        assert path.stat().st_size > 300 * 1024
         with Image.open(path) as photo:
             assert photo.size == (1999, 1277)
         index = model.index(row, 0)
