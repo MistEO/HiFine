@@ -51,7 +51,8 @@ def show_viewer(path: Path | None) -> int:
     app.setApplicationVersion(__version__)
     app.setOrganizationName("HiFine")
     app.setDesktopFileName("io.github.hifine.HiFine")
-    app.setWindowIcon(QIcon(str(ASSETS / "HiFine.png")))
+    icon = "HiFine-macOS.png" if sys.platform == "darwin" else "HiFine.png"
+    app.setWindowIcon(QIcon(str(ASSETS / icon)))
     window = MainWindow(sample_path=SAMPLE)
     app.window = window
 
